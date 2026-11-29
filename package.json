@@ -1,6 +1,7 @@
 {
   "name": "virtual-mcu-lab",
   "private": true,
+  "license": "UNLICENSED",
   "version": "0.1.0",
   "type": "module",
   "description": "Virtual Microcontroller Laboratory - PIC18F4550 & 8051 practicals with real compilers and instruction-level emulation",
