@@ -8,9 +8,12 @@ import { MF_APPARATUS, MF_OBJECTIVES, MF_PROCEDURE, MF_THEORY } from './mf/sheet
 import { FSK_APPARATUS, FSK_OBJECTIVES, FSK_PROCEDURE, FSK_THEORY } from './fsk/sheet.ts';
 import { SS_APPARATUS, SS_OBJECTIVES, SS_PROCEDURE, SS_THEORY } from './dsss/sheet.ts';
 import { PCM_APPARATUS, PCM_OBJECTIVES, PCM_PROCEDURE, PCM_THEORY } from './pcm/sheet.ts';
+import { DCD_EXPERIMENTS } from '../dcd/experiments.ts';
 
 export interface PceExperiment {
   id: string;
+  /** the lab it belongs to when that is not the PCE lab (the DCD lab shares this bench) */
+  lab?: 'dcd';
   no: number;
   co: string;
   status: 'ready' | 'planned';
@@ -114,4 +117,5 @@ export const PCE_EXPERIMENTS: PceExperiment[] = [
   },
 ];
 
-export const getPceExperiment = (id: string) => PCE_EXPERIMENTS.find((e) => e.id === id);
+/** An experiment of any lab that uses this bench: the PCE lab's, or the DCD lab's. */
+export const getPceExperiment = (id: string) => PCE_EXPERIMENTS.find((e) => e.id === id) ?? DCD_EXPERIMENTS.find((e) => e.id === id);

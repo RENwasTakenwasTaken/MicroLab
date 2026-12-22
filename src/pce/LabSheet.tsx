@@ -12,6 +12,7 @@ import { MfObservations } from './mf/Observations.tsx';
 import { FskObservations } from './fsk/Observations.tsx';
 import { DsssObservations } from './dsss/Observations.tsx';
 import { PcmObservations } from './pcm/Observations.tsx';
+import { TrainerObservations } from '../dcd/trainer/Observations.tsx';
 
 const LS = 'vlab.pce.am.obs.v1';
 const CASES = ['m < 1', 'm = 1', 'm > 1'];
@@ -129,6 +130,7 @@ export function LabSheet({ expId }: { expId: string }) {
       {expId === 'fsk' && <FskObservations />}
       {expId === 'dsss' && <DsssObservations />}
       {expId === 'pcm' && <PcmObservations />}
+      {expId === 'gates' && <TrainerObservations />}
       {list('Theory notes', exp.theory)}
     </div>
   );

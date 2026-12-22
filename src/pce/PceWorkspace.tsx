@@ -23,16 +23,17 @@ function Bench() {
 function PceTopBar({ expId }: { expId: string }) {
   const exp = getPceExperiment(expId)!;
   const powered = usePce((s) => kitPowered(s));
+  const lab = exp.lab === 'dcd' ? 'DCD' : 'PCE';
   const leave = () => {
-    if (confirm(`Leave Expt ${exp.no} and go back to the PCE experiments?\n\nThe bench starts over when you come back: cords unplugged, kit switched off. Readings typed in the lab sheet are kept.`)) location.hash = '#/pce';
+    if (confirm(`Leave Expt ${exp.no} and go back to the ${lab} experiments?\n\nThe bench starts over when you come back: cords unplugged, kit switched off. Readings typed in the lab sheet are kept.`)) location.hash = `#/${lab.toLowerCase()}`;
   };
   const reset = () => { if (confirm('Put the bench back as it was at the start? Cords unplugged, kit switched off, oscilloscope settings reset.')) resetPceBench(); };
   return (
     <div className="topbar">
       <div className="tb-group">
-        <button className="btn ghost icon" title="All PCE experiments" onClick={leave}><Icon name="home" /></button>
+        <button className="btn ghost icon" title={`All ${lab} experiments`} onClick={leave}><Icon name="home" /></button>
         <div className="tb-title">
-          <span className="tb-exp">PCE · Expt {exp.no}</span>
+          <span className="tb-exp">{lab} · Expt {exp.no}</span>
           <span className="tb-name" title={exp.title}>{exp.card}</span>
         </div>
       </div>

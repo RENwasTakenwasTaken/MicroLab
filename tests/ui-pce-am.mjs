@@ -23,7 +23,7 @@ const sleep = (ms) => page.waitForTimeout(ms);
 await page.goto('http://localhost:5173/#/');
 await page.waitForSelector('.lab-card');
 const labs = await page.$$eval('.lab-card', (els) => els.map((e) => e.getAttribute('href')));
-ok('landing page offers the EP lab and the PCE lab', labs.join() === '#/ep,#/pce', labs.join());
+ok('landing page offers the EP, PCE and DCD labs', labs.join() === '#/ep,#/pce,#/dcd', labs.join());
 await shot('landing');
 await page.click('.lab-card[href="#/pce"]');
 await page.waitForFunction(() => location.hash === '#/pce' && document.querySelectorAll('.exp-card:not(.lab-card)').length > 0);

@@ -42,10 +42,15 @@ import { useDsssSetup } from './dsss/setup.tsx';
 import { PcmKit } from './pcm/PcmKit.tsx';
 import { panelToWorld as pcmPanelToWorld } from './pcm/layout.ts';
 import { usePcmSetup } from './pcm/setup.tsx';
+import { TrainerKit } from '../dcd/trainer/TrainerKit.tsx';
+import { panelToWorld as dtPanelToWorld } from '../dcd/trainer/layout.ts';
+import { RACK, drawerWorld } from '../dcd/trainer/Rack.tsx';
+import { useTrainerSetup } from '../dcd/trainer/setup.tsx';
+import { useDt } from '../dcd/trainer/state.ts';
 import { BenchCords, CarryController, SocketTargets, carryPos } from './Cords.tsx';
 import { scopeLive } from './scope/menus.ts';
 import { Tds1002 } from './scope/Tds1002.tsx';
-import { usePce, type PceView } from './store.ts';
+import { BENCH, usePce, type PceView } from './store.ts';
 import { FILM, FilmStage, useFilmBare } from '../three/film.tsx';
 import { DMM, KIT_POS, SCOPE, WALL_POS, scopePoint } from './world.ts';
 import '../three/board.css';
@@ -64,7 +69,9 @@ function poseFor(view: PceView) {
       return { pos: v(c[0] + n[0] * 520, c[1] + 50, c[2] + n[2] * 520), target: v(c[0], c[1], c[2]) };
     }
     case 'dmm': return { pos: v(DMM.pos[0] + 30, 330, DMM.pos[2] + 190), target: v(DMM.pos[0], 20, DMM.pos[2]) };
-    default: return { pos: v(170, 640, 1150), target: v(150, 80, -60) };
+    case 'rack': return { pos: v(RACK.pos[0] + Math.sin(RACK.rotY) * 640, 250, RACK.pos[2] + Math.cos(RACK.rotY) * 640), target: v(RACK.pos[0], RACK.pos[1] + RACK.h / 2, RACK.pos[2]) };
+    // the trainer's bench: cords on the left of the kit, the rack on its right
+    default: return BENCH[usePce.getState().kit].noScope ? { pos: v(-40, 640, 1150), target: v(-60, 80, -60) } : { pos: v(170, 640, 1150), target: v(150, 80, -60) };
   }
 }
 
@@ -101,7 +108,7 @@ function DevProbe() {
     if (!import.meta.env.DEV) return;
     (window as unknown as { __pce3d: unknown }).__pce3d = {
       /** world position of a panel point (mm, height above the panel) and of a point on the scope's face */
-      panel: panelToWorld, fmPanel: fmPanelToWorld, pamPanel: pamPanelToWorld, lcPanel: lcPanelToWorld, mfPanel: mfPanelToWorld, fskPanel: fskPanelToWorld, dsssPanel: dsssPanelToWorld, pcmPanel: pcmPanelToWorld, scope: scopePoint,
+      panel: panelToWorld, fmPanel: fmPanelToWorld, pamPanel: pamPanelToWorld, lcPanel: lcPanelToWorld, mfPanel: mfPanelToWorld, fskPanel: fskPanelToWorld, dsssPanel: dsssPanelToWorld, pcmPanel: pcmPanelToWorld, dtPanel: dtPanelToWorld, rackDrawer: drawerWorld, scope: scopePoint,
       project(p: [number, number, number]) {
         const v = new THREE.Vector3(...p).project(camera);
         const r = gl.domElement.getBoundingClientRect();
@@ -118,6 +125,9 @@ function DevProbe() {
 }
 
 function onSceneClick(e: ThreeEvent<MouseEvent>) {
+  // an IC in the hand that is let go anywhere but in a ZIF socket goes back to its drawer
+  // (the sockets, their levers and the board's controls take their own clicks before this)
+  if (useDt.getState().hand && e.delta <= 6) { e.stopPropagation(); useDt.getState().putBack(); return; }
   const st = usePce.getState();
   if (!st.carrying || e.delta > 6) return;
   e.stopPropagation();
@@ -144,7 +154,9 @@ function Toast() {
   return <div className={`lab-toast ${toast.kind}`}>{toast.text}</div>;
 }
 
-const VIEWS: [PceView, string][] = [['lab', 'Lab'], ['kit', 'Kit'], ['top', 'Panel'], ['scope', 'Scope'], ['dmm', 'Meter']];
+const VIEWS: [PceView, string][] = [['lab', 'Lab'], ['kit', 'Kit'], ['top', 'Panel'], ['scope', 'Scope'], ['dmm', 'Meter'], ['rack', 'Rack']];
+/** Which views a kit has: the meter only with the FM kit, the rack only with the digital trainer (which has no oscilloscope). */
+const hasView = (v: PceView, kit: keyof typeof BENCH) => (v === 'dmm' ? kit === 'fm' : v === 'rack' ? kit === 'dt' : v === 'scope' ? !BENCH[kit].noScope : true);
 
 /** Each kit's setup guide is its own hook, so each gets its own component. */
 function AmGuide() { return <SetupPanel data={useAmSetup()} />; }
@@ -155,11 +167,17 @@ function MfGuide() { return <SetupPanel data={useMfSetup()} />; }
 function FskGuide() { return <SetupPanel data={useFskSetup()} />; }
 function DsssGuide() { return <SetupPanel data={useDsssSetup()} />; }
 function PcmGuide() { return <SetupPanel data={usePcmSetup()} />; }
+function TrainerGuide() { return <SetupPanel data={useTrainerSetup()} />; }
 
 /** The trainer for the experiment, and the instruments that go with it. */
 function KitOnBench() {
   const kit = usePce((s) => s.kit);
-  return kit === 'fm' ? <><FmKit /><Dmm /></> : kit === 'pam' ? <PamKit /> : kit === 'lc' ? <LcKit /> : kit === 'mf' ? <MfKit /> : kit === 'fsk' ? <FskKit /> : kit === 'dsss' ? <DsssKit /> : kit === 'pcm' ? <PcmKit /> : <AmKit />;
+  return kit === 'fm' ? <><FmKit /><Dmm /></> : kit === 'pam' ? <PamKit /> : kit === 'lc' ? <LcKit /> : kit === 'mf' ? <MfKit /> : kit === 'fsk' ? <FskKit /> : kit === 'dsss' ? <DsssKit /> : kit === 'pcm' ? <PcmKit /> : kit === 'dt' ? <TrainerKit /> : <AmKit />;
+}
+/** The oscilloscope, on every bench that has one. */
+function ScopeOnBench() {
+  const kit = usePce((s) => s.kit);
+  return BENCH[kit].noScope ? null : <Tds1002 />;
 }
 const CAMERA = { position: [170, 640, 1150] as [number, number, number], fov: 32, near: 2, far: 9000 };
 const WALL_INFO = 'Switchboard on the wall behind the bench. Put the kit\'s mains plug in the socket, then switch the kit ON with its own toggle.';
@@ -178,7 +196,7 @@ const Scene3D = memo(function Scene3D() {
         <group onClick={onSceneClick}>
           {FILM ? <FilmStage /> : <><StaticBatch><Room /></StaticBatch><WallBoard pos={WALL_POS} info={WALL_INFO} /></>}
           <KitOnBench />
-          <Tds1002 />
+          <ScopeOnBench />
           <BenchCords />
           <SocketTargets />
         </group>
@@ -213,7 +231,7 @@ export function PceLab() {
       onPointerMove={(e) => { const r = wrap.current!.getBoundingClientRect(); pointer.x = e.clientX - r.left; pointer.y = e.clientY - r.top; }}
       onPointerDown={() => { audio.unlock(); if (isTyping(document.activeElement)) (document.activeElement as HTMLElement).blur(); }}>
       <BoardCtx.Provider value={hoverCtx}>
-        <Canvas shadows={FILM || (!gpu.software && !perf)} dpr={dpr} camera={CAMERA} gl={gl}>
+        <Canvas shadows={FILM || (!gpu.software && !perf)} dpr={dpr} camera={CAMERA} gl={gl} onPointerMissed={() => useDt.getState().putBack()}>
           <Scene3D />
         </Canvas>
       </BoardCtx.Provider>
@@ -224,7 +242,7 @@ export function PceLab() {
             <Icon name="eye" size={13} /> View{!viewsOpen && <b>{VIEWS.find(([v]) => v === view)?.[1]}</b>}
             <Icon name={viewsOpen ? 'chevronLeft' : 'chevronRight'} size={12} />
           </button>
-          {viewsOpen && VIEWS.filter(([v]) => v !== 'dmm' || kit === 'fm').map(([v, l]) => <button key={v} className={`seg-btn ${view === v ? 'on' : ''}`} onClick={() => { usePce.getState().setView(v); setViewsOpen(false); }}>{l}</button>)}
+          {viewsOpen && VIEWS.filter(([v]) => hasView(v, kit)).map(([v, l]) => <button key={v} className={`seg-btn ${view === v ? 'on' : ''}`} onClick={() => { usePce.getState().setView(v); setViewsOpen(false); }}>{l}</button>)}
         </div>
         <div className="seg">
           <button className={`seg-btn perf-toggle ${perf ? 'on' : ''}`} aria-pressed={perf} onClick={() => useLab.getState().setPerfMode(!perf)}
@@ -233,11 +251,11 @@ export function PceLab() {
           </button>
         </div>
       </div>
-      {kit === 'fm' ? <FmGuide /> : kit === 'pam' ? <PamGuide /> : kit === 'lc' ? <LcGuide /> : kit === 'mf' ? <MfGuide /> : kit === 'fsk' ? <FskGuide /> : kit === 'dsss' ? <DsssGuide /> : kit === 'pcm' ? <PcmGuide /> : <AmGuide />}
+      {kit === 'fm' ? <FmGuide /> : kit === 'pam' ? <PamGuide /> : kit === 'lc' ? <LcGuide /> : kit === 'mf' ? <MfGuide /> : kit === 'fsk' ? <FskGuide /> : kit === 'dsss' ? <DsssGuide /> : kit === 'pcm' ? <PcmGuide /> : kit === 'dt' ? <TrainerGuide /> : <AmGuide />}
       {gpu.software && <GpuNotice renderer={gpu.renderer} />}
       <CarryHint />
       <Toast />
-      <div className="board-hint">WASD / arrows: move · Q/E: down/up · Shift: faster · drag: orbit · right-drag: pan · scroll: zoom · click probes and cords to move them · drag or scroll a pot to turn it</div>
+      <div className="board-hint">WASD / arrows: move · Q/E: down/up · Shift: faster · drag: orbit · right-drag: pan · scroll: zoom · {kit === 'dt' ? 'click a drawer, then a ZIF socket, to place an IC · click cords to move them' : 'click probes and cords to move them · drag or scroll a pot to turn it'}</div>
       {hover && <HoverTip hover={hover} wrap={wrap} />}
       </>}
     </div>

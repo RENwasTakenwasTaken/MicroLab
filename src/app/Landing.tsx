@@ -1,8 +1,10 @@
 // First page: choose a laboratory. EP = Embedded Processors (the microcontroller kits),
-// PCE = Principles of Communication Engineering (the communication trainer kits).
+// PCE = Principles of Communication Engineering (the communication trainer kits),
+// DCD = Digital Circuit Design (the digital trainer board and its ICs).
 
 import { EXPERIMENTS } from '../experiments/experiments.ts';
 import { PCE_EXPERIMENTS } from '../pce/experiments.ts';
+import { DCD_EXPERIMENTS } from '../dcd/experiments.ts';
 import { Icon } from '../ui/icons.tsx';
 
 const ready = (list: { status: string }[]) => list.filter((e) => e.status === 'ready').length;
@@ -18,6 +20,11 @@ export function Landing() {
       href: '#/pce', icon: 'wave', code: 'PCE', name: 'PCE Lab', sub: 'Principles of Communication Engineering',
       text: 'Communication trainer kits with the oscilloscope: patch the kit, set the signals and read waveforms, trapezoid patterns and spectra.',
       chips: [`${ready(PCE_EXPERIMENTS)} of ${PCE_EXPERIMENTS.length} experiments`, 'AM', 'FM', 'Sampling', 'Line codes'],
+    },
+    {
+      href: '#/dcd', icon: 'board', code: 'DCD', name: 'DCD Lab', sub: 'Digital Circuit Design',
+      text: 'The digital trainer board with a rack of ICs: place an IC in a ZIF socket, wire it with patch cords and verify it on the LEDs.',
+      chips: [`${ready(DCD_EXPERIMENTS)} of ${DCD_EXPERIMENTS.length} experiments`, 'Logic gates', 'Adders'],
     },
   ];
   return (

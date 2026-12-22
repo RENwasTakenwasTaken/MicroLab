@@ -2,7 +2,7 @@
 // with it, and where its controls start. Each kit folder (am/, fm/) fills one of these in.
 
 export type V3 = [number, number, number];
-export type KitId = 'am' | 'fm' | 'pam' | 'pcm' | 'lc' | 'mf' | 'fsk' | 'dsss';
+export type KitId = 'am' | 'fm' | 'pam' | 'pcm' | 'lc' | 'mf' | 'fsk' | 'dsss' | 'dt';
 
 /** pin: 2 mm hollow rod (AM kit) · jack: 4 mm banana socket · ac: wall socket */
 export type SocketKind = 'pin' | 'jack' | 'ac';
@@ -45,6 +45,12 @@ export interface KitBench {
   noSwitch?: boolean;
   /** the 2 mm patch cords are stackable: a second cord's plug, or a probe needle, goes into the back of a cord's plug */
   stack?: boolean;
+  /** how many 2 mm plugs stack in one socket when `stack` is set (default 2) */
+  stackMax?: number;
+  /** the cords end in angled, stackable 2 mm plugs: a pin, a smooth body with a socket in its back, the wire leaving from its side */
+  angled?: boolean;
+  /** no oscilloscope on the bench for this kit (no probes, no scope leads) */
+  noScope?: boolean;
 }
 
 export const dist = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

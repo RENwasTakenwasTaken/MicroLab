@@ -19,3 +19,6 @@ pce-reference/
 
 # stills and data for the promotional video (made by tools/film/capture.mjs)
 film/
+
+# local reference material for the DCD lab (the user's photographs of the trainer; not for the repository)
+dcd-reference/

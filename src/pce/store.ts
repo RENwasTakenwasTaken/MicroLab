@@ -12,21 +12,22 @@ import { MF_BENCH } from './mf/bench.ts';
 import { FSK_BENCH } from './fsk/bench.ts';
 import { DSSS_BENCH } from './dsss/bench.ts';
 import { PCM_BENCH } from './pcm/bench.ts';
+import { DT_BENCH } from '../dcd/trainer/bench.ts';
 import type { KitBench, KitId, PcePlug, V3 } from './kit.ts';
 import { SOCKET, dist, useSockets } from './world.ts';
 import { initialScope, type ScopeState } from './scope/state.ts';
 
 export type { PcePlug, PlugKind } from './kit.ts';
-export type PceView = 'lab' | 'kit' | 'top' | 'scope' | 'dmm';
+export type PceView = 'lab' | 'kit' | 'top' | 'scope' | 'dmm' | 'rack';
 export type Knobs = Record<string, number>;
 /** MECO 801 multimeter: POWER, the rotary function switch and SELECT (AC / DC on the volts and current positions). */
 export type DmmMode = 'V' | 'OHM' | 'HZ' | 'UA' | 'MA' | 'A' | 'TEMP';
 export const DMM_MODES: DmmMode[] = ['V', 'OHM', 'HZ', 'UA', 'MA', 'A', 'TEMP'];
 export interface DmmState { on: boolean; mode: DmmMode; ac: boolean }
 
-export const BENCH: Record<KitId, KitBench> = { am: AM_BENCH, fm: FM_BENCH, pam: PAM_BENCH, pcm: PCM_BENCH, lc: LC_BENCH, mf: MF_BENCH, fsk: FSK_BENCH, dsss: DSSS_BENCH };
+export const BENCH: Record<KitId, KitBench> = { am: AM_BENCH, fm: FM_BENCH, pam: PAM_BENCH, pcm: PCM_BENCH, lc: LC_BENCH, mf: MF_BENCH, fsk: FSK_BENCH, dsss: DSSS_BENCH, dt: DT_BENCH };
 /** Which kit each experiment puts on the bench. */
-export const KIT_OF: Record<string, KitId> = { am: 'am', fm: 'fm', pam: 'pam', pcm: 'pcm', lc: 'lc', mf: 'mf', fsk: 'fsk', dsss: 'dsss' };
+export const KIT_OF: Record<string, KitId> = { am: 'am', fm: 'fm', pam: 'pam', pcm: 'pcm', lc: 'lc', mf: 'mf', fsk: 'fsk', dsss: 'dsss', gates: 'dt' };
 /** A probe's ground lead reaches this far from its tip. */
 export const GND_LEAD = 120;
 /** Banana plugs stack: this many fit one socket. */
@@ -115,7 +116,7 @@ export const usePce = create<PceState>((set, get) => ({
     } else if (p.kind !== 'ac') {
       // stackable cords: a probe needle goes into the back of the top plug, and a second plug stacks on a first
       const sleeves = here.filter((q) => q.kind === 'sleeve').length, stack = !!BENCH[get().kit].stack;
-      if (here.some((q) => q.kind === 'tip') || (sleeves && !(stack && (p.kind === 'tip' || sleeves < 2)))) return fail(`${name(socket)} already has something on it: use the pin beside it, or a free one`);
+      if (here.some((q) => q.kind === 'tip') || (sleeves && !(stack && (p.kind === 'tip' || sleeves < (BENCH[get().kit].stackMax ?? 2))))) return fail(`${name(socket)} already has something on it: use the pin beside it, or a free one`);
       if (p.kind === 'sleeve') {
         const far = plugs[other(id)];
         const reach = BENCH[get().kit].cords.find((c) => c.id === p.cable)!.reach;
@@ -147,8 +148,12 @@ export const usePce = create<PceState>((set, get) => ({
   },
 }));
 
+/** Kits with state of their own (the digital trainer's ICs) clear it here. */
+export const onBenchReset: (() => void)[] = [];
+
 /** A fresh bench for a new lab turn, with the kit of the given experiment on it. */
 export function resetPceBench(expId?: string) {
+  onBenchReset.forEach((f) => f());
   const kit = (expId && KIT_OF[expId]) || usePce.getState().kit;
   useSockets(BENCH[kit].sockets);
   usePce.setState({ ...initial(kit), view: 'lab', viewNonce: usePce.getState().viewNonce + 1 });
