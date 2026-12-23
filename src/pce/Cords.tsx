@@ -51,7 +51,7 @@ export function plugPose(p: PcePlug, plugs: Plugs, carrying: string | null): Pos
         const n = Object.values(plugs).filter((q) => q.kind === 'sleeve' && q.attachedTo === s.id && q.id !== carrying).length;
         return { pos: V(s.pos[0], s.pos[1] - 4 + (n ? 13 + (n - 1) * SLEEVE_STACK : 0), s.pos[2]), dir: V(0.05, 1, 0.1).normalize() };
       }
-      return { pos: V(p.rest[0], DESK_Y + 4.8, p.rest[2]), dir: V(0.28, 0, 1).normalize() };
+      return { pos: V(p.rest[0], (p.on ?? DESK_Y) + 4.8, p.rest[2]), dir: V(0.28, 0, 1).normalize() };
     case 'sleeve': {
       // an angled plug turns so that its wire leaves towards the cord's other end, a little to one side
       const elbow = (pos: THREE.Vector3) => {
@@ -69,7 +69,7 @@ export function plugPose(p: PcePlug, plugs: Plugs, carrying: string | null): Pos
         const below = Object.values(plugs).filter((q) => q.kind === 'sleeve' && q.attachedTo === s.id && q.id !== carrying && (q.seq ?? 0) < (p.seq ?? 0)).length;
         return { pos: V(s.pos[0], (s.noClip ? s.pos[1] - 1.5 : s.pos[1] - (AM_LEVEL.pin - AM_LEVEL.acrylic) + 1) + below * SLEEVE_STACK, s.pos[2]), dir: UP.clone(), side: elbow(V(...s.pos)) };
       }
-      const pos = V(p.rest[0], DESK_Y + (bench().angled ? 3.1 : 2.6), p.rest[2]);
+      const pos = V(p.rest[0], (p.on ?? DESK_Y) + (bench().angled ? 3.1 : 2.6), p.rest[2]);
       const far = plugs[p.id.endsWith(':a') ? `${p.cable}:b` : `${p.cable}:a`];
       // lying on the desk, an angled plug rests on its elbow: both ends of a cord turn theirs to the same side
       const dir = flat(V(far.rest[0], 0, far.rest[2]).sub(pos));
@@ -78,7 +78,7 @@ export function plugPose(p: PcePlug, plugs: Plugs, carrying: string | null): Pos
     case 'clip': {
       const probe = plugPose(plugs[p.cable], plugs, carrying).pos;
       if (carried) return { pos: carryPos.clone(), dir: UP.clone() };
-      const pos = s ? V(s.pos[0], s.pos[1] - 5, s.pos[2]) : V(p.rest[0], DESK_Y + 2.4, p.rest[2]);
+      const pos = s ? V(s.pos[0], s.pos[1] - 5, s.pos[2]) : V(p.rest[0], (p.on ?? DESK_Y) + 2.4, p.rest[2]);
       return { pos, dir: flat(probe.clone().sub(pos)) };
     }
     case 'banana': {
@@ -88,7 +88,7 @@ export function plugPose(p: PcePlug, plugs: Plugs, carrying: string | null): Pos
         const below = Object.values(plugs).filter((q) => q.attachedTo === s.id && q.id !== carrying && (q.seq ?? 0) < (p.seq ?? 0)).length;
         return { pos: V(s.pos[0], s.pos[1] + below * STACK_STEP, s.pos[2]), dir: UP.clone() };
       }
-      const pos = V(p.rest[0], DESK_Y + 4.4, p.rest[2]);
+      const pos = V(p.rest[0], (p.on ?? DESK_Y) + 4.4, p.rest[2]);
       const mate = plugs[p.id.endsWith(':a') ? `${p.cable}:b` : p.id.endsWith(':b') ? `${p.cable}:a` : ''];
       return { pos, dir: mate ? flat(V(mate.rest[0], 0, mate.rest[2]).sub(pos)) : V(0.35, 0, 1).normalize() };
     }
@@ -101,6 +101,30 @@ export function plugPose(p: PcePlug, plugs: Plugs, carrying: string | null): Pos
   }
 }
 const along = (q: Pose, d: number) => q.pos.clone().addScaledVector(q.dir, d);
+
+// ------------------------------------------------------------ putting down
+/**
+ * Puts the carried plug down at a clicked point: on the kit when it is over the kit, on top of a scope
+ * or the rack when their top was clicked, otherwise on the desk. Worked out once per drop.
+ * `up` is how far the clicked face looks upwards (1: level), `from` the camera.
+ */
+export function putDown(at: THREE.Vector3, up = 0, from?: THREE.Vector3) {
+  const st = usePce.getState(), p = st.carrying ? st.plugs[st.carrying] : null;
+  if (!p) return;
+  const { w, d } = bench().box, top = kitTop(), lift = p.kind === 'ac' ? 9 : 3;
+  const x = at.x - KIT_POS[0], z = at.z - KIT_POS[2];
+  // the open lid leans back behind the kit: what is dropped against it slides down onto the kit
+  const lid = Math.abs(x) < w / 2 + 8 && z < 0 && z > -d / 2 - 130 && at.y > top + 4;
+  if (overKit(at) || lid) {
+    const inX = Math.max(-w / 2 + 6, Math.min(w / 2 - 6, x)), inZ = Math.max(-d / 2 + 24, Math.min(d / 2 - 6, z));
+    st.drop([KIT_POS[0] + inX, top + lift, KIT_POS[2] + inZ], top);
+  } else if (up > 0.8 && at.y > DESK_Y + 40) st.drop([at.x, at.y + lift, at.z], at.y);
+  else {
+    // against an upright face (the wall, the front of the rack) it lands on the desk in front of it
+    const back = up < 0.5 && from ? V(from.x - at.x, 0, from.z - at.z).setLength(28) : V(0, 0, 0);
+    st.drop([at.x + back.x, DESK_Y + lift, at.z + back.z]);
+  }
+}
 
 // ------------------------------------------------------------ carrying
 const wants = (kind: PcePlug['kind']) => (kind === 'ac' ? 'ac' : kind === 'banana' ? 'jack' : 'pin');
@@ -283,8 +307,8 @@ function PlugMesh({ p }: { p: PcePlug }) {
 
 
 // ------------------------------------------------------------ cables
-/** bow: the middle of the run is pushed this far aside (a cord lying on the desk in one curve). */
-interface Run { a: THREE.Vector3; da: THREE.Vector3; b: THREE.Vector3; db: THREE.Vector3; arch?: boolean; bow?: THREE.Vector3 }
+/** bow: the middle of the run is pushed this far aside (a cord lying on the desk in one curve). drape: it lies over the kit, never through it. */
+interface Run { a: THREE.Vector3; da: THREE.Vector3; b: THREE.Vector3; db: THREE.Vector3; arch?: boolean; bow?: THREE.Vector3; drape?: boolean }
 const kitTop = () => KIT_POS[1] + bench().box.top;
 const overKit = (v: THREE.Vector3) => { const { w, d } = bench().box; return Math.abs(v.x - KIT_POS[0]) < w / 2 + 8 && Math.abs(v.z - KIT_POS[2]) < d / 2 + 8; };
 
@@ -292,10 +316,20 @@ const overKit = (v: THREE.Vector3) => { const { w, d } = bench().box; return Mat
 const onDesk = (v: THREE.Vector3) => Math.abs(v.x) < 1000 && v.z > -510 && v.z < 390;
 function runCurve(r: Run, radius: number) {
   const c = freeCurve(r), floor = DESK_Y + radius + 0.2;
-  const pts = c.getPoints(40);
-  if (!pts.some((p) => p.y < floor && onDesk(p))) return c;
-  // where the free curve would sag below the desk top, the cable lies on it instead
-  for (const p of pts) if (p.y < floor && onDesk(p)) p.y = floor;
+  const n = r.drape ? 64 : 40, pts = c.getPoints(n), top = kitTop() + radius, step = r.a.distanceTo(r.b) / n;
+  const { w, d } = bench().box;
+  const least = (p: THREE.Vector3, k: number) => {
+    const desk = onDesk(p) ? floor : -Infinity;
+    if (!r.drape) return desk;
+    // over the kit a cord stays above its top; past the edge it slopes down to the desk, clear of the side.
+    // It also leaves its own plug gradually, so a plug lying close to the kit keeps its cable.
+    const past = Math.max(Math.abs(p.x - KIT_POS[0]) - w / 2, Math.abs(p.z - KIT_POS[2]) - d / 2) - 5;
+    const near = Math.min(r.a.y + k * step * 3, r.b.y + (n - k) * step * 3);
+    return Math.max(desk, Math.min(top - Math.max(0, past) * 3, near));
+  };
+  if (!pts.some((p, k) => p.y < least(p, k))) return c;
+  // where the free curve would sag below the desk top (or a cord into the kit), the cable lies on it instead
+  pts.forEach((p, k) => { p.y = Math.max(p.y, least(p, k)); });
   return new THREE.CatmullRomCurve3(pts, false, 'centripetal');
 }
 function freeCurve({ a, da, b, db, arch, bow }: Run) {
@@ -323,7 +357,7 @@ function Cable({ run, color, radius }: { run: RunOf; color: string; radius: numb
     if (k === key.current || !mesh.current) return;
     key.current = k;
     mesh.current.geometry.dispose();
-    mesh.current.geometry = new THREE.TubeGeometry(runCurve(r, radius), 64, radius, 7, false);
+    mesh.current.geometry = new THREE.TubeGeometry(runCurve(r, radius), r.drape ? 80 : 64, radius, 7, false);
   });
   return <mesh ref={mesh} geometry={empty} material={material} castShadow />;
 }
@@ -358,7 +392,7 @@ const cordRun = (id: string, len: number): RunOf => (ps, c) => {
   const out = (q: Pose) => (q.side ? q.side.clone().multiplyScalar(0.8).addScaledVector(q.dir, 0.6).normalize() : q.dir);
   const pa = end(a), pb = end(b);
   const lying = !!a.side && !!b.side && Math.abs(a.dir.y) < 0.3 && Math.abs(b.dir.y) < 0.3;
-  return { a: pa, da: out(a), b: pb, db: out(b), bow: lying ? a.side!.clone().add(b.side!).multiplyScalar(9) : undefined, arch: pa.y > kitTop() - 4 && pb.y > kitTop() - 4 };
+  return { a: pa, da: out(a), b: pb, db: out(b), drape: true, bow: lying ? a.side!.clone().add(b.side!).multiplyScalar(9) : undefined, arch: pa.y > kitTop() - 4 && pb.y > kitTop() - 4 };
 };
 
 export function BenchCords() {

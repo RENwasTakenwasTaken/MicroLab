@@ -20,6 +20,8 @@ export interface PcePlug {
   attachedTo: string | null;
   /** where it lies when not attached */
   rest: V3;
+  /** height of the surface it was put down on, when that is not the desk (the top of the kit, say) */
+  on?: number;
   /** body colour of a banana plug */
   color?: string;
   /** order of plugging in: stacked banana plugs sit in that order */

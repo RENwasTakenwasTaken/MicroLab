@@ -7,9 +7,14 @@
 //  - two outputs fighting on one net read 0, and the net is reported;
 //  - VCC wired to GND is a short circuit: the supply shuts down and the trainer says so.
 // Outputs settle by iteration, starting from where they were, so cross-coupled gates latch.
+//
+// ICs with memory see clock edges: a pass works out every net from the outputs as they stood, then every IC reads
+// its inputs. So flip-flops on a common clock all take their inputs from before the edge, and a ripple counter
+// changes one stage after another, with the short false counts that a real one has. An IC that has just been powered
+// starts at 0 and ignores edges until the board has settled once.
 
 import type { PcePlug } from '../../pce/kit.ts';
-import { IC, zifPin } from './ics.ts';
+import { IC, works, zifPin, type IcDef } from './ics.ts';
 import { SOCKS, ZIF_IDS, type ZifId } from './layout.ts';
 
 export type Level = 0 | 1 | null;
@@ -58,31 +63,51 @@ export function buildNets(plugs: Record<string, PcePlug>): Nets {
 const pinSock = (z: ZifId, type: string, pin: number) => `${z}.p${zifPin(IC[type].pins, pin)}`;
 
 /**
- * One settled state of the board. `state` holds the IC outputs from the last call (key "u1.3") and is
- * updated in place: pass a fresh Map to evaluate the wiring as pure combinational logic.
+ * What the ICs hold between calls, by keys that start with the socket and the IC ("u1.7476."): each output pin's level
+ * ("3"), and for an IC with memory its state ("q") and the inputs as it last saw them, one bit per pin ("in").
  */
-export function solve(nets: Nets, f: Frame, state: Map<string, 0 | 1>): Solved {
-  const n = nets.count, net = (id: string) => nets.of.get(id)!;
+export type Memo = Map<string, number>;
+
+interface Chip { z: ZifId; d: IcDef; key: string; /** net of each pin (index = pin number) */ at: number[]; outs: [number, string][] }
+interface Plan { ics: string; vcc: number; gnd: number; sw: number[]; clk: number; pos: number; neg: number; chips: Chip[] }
+const plans = new WeakMap<Nets, Plan>();
+/** What stays the same from one solve to the next while the cords and the ICs do: who is powered, and which net each pin is on. */
+function planOf(nets: Nets, ics: Frame['ics']): Plan {
+  const key = ZIF_IDS.map((z) => ics[z] ?? '').join(), old = plans.get(nets);
+  if (old?.ics === key) return old;
+  const net = (id: string) => nets.of.get(id)!, vcc = net('vcc.1'), gnd = net('gnd.1');
+  const chips = ZIF_IDS.flatMap((z): Chip[] => {
+    const type = ics[z], d = type ? IC[type] : null;
+    if (!d || !works(d) || net(pinSock(z, d.id, d.vcc)) !== vcc || net(pinSock(z, d.id, d.gnd)) !== gnd) return [];
+    const k = `${z}.${d.id}.`;
+    return [{ z, d, key: k, at: Array.from({ length: d.pins + 1 }, (_, p) => (p ? net(pinSock(z, d.id, p)) : -1)), outs: d.outPins.map((p) => [p, k + p]) }];
+  });
+  const plan = { ics: key, vcc, gnd, sw: Array.from({ length: 12 }, (_, i) => net(`sw.${i}`)), clk: net('clk.out'), pos: net('mono.pos'), neg: net('mono.neg'), chips };
+  plans.set(nets, plan);
+  return plan;
+}
+
+/**
+ * One settled state of the board. `state` is updated in place: pass a fresh Map to evaluate the wiring as pure
+ * combinational logic. `log` is told what each clock edge found on an IC's control inputs.
+ */
+export function solve(nets: Nets, f: Frame, state: Memo, log?: (what: string) => void): Solved {
+  const n = nets.count, plan = planOf(nets, f.ics);
   const level: Level[] = new Array(n).fill(null), volt: number[] = new Array(n).fill(0);
   const powered = Object.fromEntries(ZIF_IDS.map((z) => [z, false])) as Record<ZifId, boolean>;
-  const vccN = net('vcc.1'), gndN = net('gnd.1');
+  const vccN = plan.vcc, gndN = plan.gnd;
   const out: Solved = { nets, level, volt, short: f.on && vccN === gndN, fights: [], unstable: false, powered };
   if (!f.on || out.short) return out;
 
   /** fixed drivers: [net, level, volts] */
   const fixed: [number, 0 | 1, number][] = [[vccN, 1, V.supply[1]], [gndN, 0, V.supply[0]]];
-  f.sw.forEach((v, i) => fixed.push([net(`sw.${i}`), v ? 1 : 0, V.sw[v ? 1 : 0]]));
-  fixed.push([net('clk.out'), f.clk, V.clk[f.clk]], [net('mono.pos'), f.mono, V.clk[f.mono]], [net('mono.neg'), f.mono ? 0 : 1, V.clk[f.mono ? 0 : 1]]);
+  f.sw.forEach((v, i) => fixed.push([plan.sw[i], v ? 1 : 0, V.sw[v ? 1 : 0]]));
+  fixed.push([plan.clk, f.clk, V.clk[f.clk]], [plan.pos, f.mono, V.clk[f.mono]], [plan.neg, f.mono ? 0 : 1, V.clk[f.mono ? 0 : 1]]);
 
-  const chips = ZIF_IDS.flatMap((z) => {
-    const type = f.ics[z], d = type ? IC[type] : null;
-    if (!d || !d.outputs) return [];
-    powered[z] = net(pinSock(z, d.id, d.vcc)) === vccN && net(pinSock(z, d.id, d.gnd)) === gndN;
-    return powered[z] ? [{ z, d }] : [];
-  });
-  // forget the outputs of ICs that are gone or unpowered
-  const live = new Set(chips.flatMap(({ z, d }) => d.outPins.map((p) => `${z}.${p}`)));
-  for (const k of [...state.keys()]) if (!live.has(k)) state.delete(k);
+  const chips = plan.chips.map((c) => ({ ...c, fresh: !state.has(`${c.key}in`) }));
+  for (const c of chips) powered[c.z] = true;
+  // forget ICs that are gone or unpowered
+  for (const k of [...state.keys()]) if (!chips.some((c) => k.startsWith(c.key))) state.delete(k);
 
   const fights = new Set<number>();
   const settle = () => {
@@ -92,21 +117,28 @@ export function solve(nets: Nets, f: Frame, state: Map<string, 0 | 1>): Solved {
       if (level[i] !== v) { fights.add(i); if (!strong) { if (i !== vccN && i !== gndN) { level[i] = 0; volt[i] = 0.4; } } }
     };
     for (const [i, v, volts] of fixed) drive(i, v, volts, true);
-    for (const { z, d } of chips) for (const p of d.outPins) {
-      const v = state.get(`${z}.${p}`);
-      if (v !== undefined) drive(net(pinSock(z, d.id, p)), v, V.ic[v], false);
+    for (const c of chips) for (const [p, k] of c.outs) {
+      const v = state.get(k) as 0 | 1 | undefined;
+      if (v !== undefined) drive(c.at[p], v, V.ic[v], false);
     }
   };
   let changed = true;
-  for (let pass = 0; pass < 24 && changed; pass++) {
+  for (let pass = 0; pass < 48 && changed; pass++) {
     settle();
     changed = false;
-    for (const { z, d } of chips) {
-      const next = d.outputs!((pin) => (level[net(pinSock(z, d.id, pin))] === 0 ? 0 : 1));
-      for (const p of d.outPins) {
-        const k = `${z}.${p}`;
-        if (state.get(k) !== next[p]) { state.set(k, next[p]); changed = true; }
-      }
+    for (const { d, key, fresh, at, outs } of chips) {
+      const read = (pin: number) => (level[at[pin]] === 0 ? 0 : 1);
+      let next: Record<number, 0 | 1>;
+      if (d.memory) {
+        let ins = 0;
+        for (let p = 1; p <= d.pins; p++) ins |= read(p) << p;
+        const last = fresh ? ins : state.get(`${key}in`)!, was = (pin: number) => ((last >> pin) & 1) as 0 | 1;
+        const q = d.memory.next(read, was, state.get(`${key}q`) ?? 0);
+        if (log && last !== ins) d.memory.edge?.(read, was).forEach(log);
+        state.set(`${key}in`, ins); state.set(`${key}q`, q);
+        next = d.memory.outputs(read, q);
+      } else next = d.outputs!(read);
+      for (const [p, k] of outs) if (state.get(k) !== next[p]) { state.set(k, next[p]); changed = true; }
     }
   }
   if (changed) { out.unstable = true; settle(); }

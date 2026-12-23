@@ -37,7 +37,7 @@ export function Home() {
         <div className="brand">
           <div className="brand-mark"><Icon name="chip" size={20} /></div>
           <div>
-            <div className="brand-name">PICT KA μLab <span>EP Lab</span></div>
+            <div className="brand-name">Microlab <span>EP Lab</span></div>
             <div className="brand-sub">Embedded Processors Lab</div>
           </div>
         </div>

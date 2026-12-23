@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import { now } from '../../pce/wiring.ts';
 import { kitPowered, onBenchReset, usePce } from '../../pce/store.ts';
-import { IC } from './ics.ts';
+import { IC, works } from './ics.ts';
 import { ZIF_IDS, type ZifId } from './layout.ts';
 
 /** Length of the monostable's pulse (s). */
@@ -38,7 +38,7 @@ export const useDt = create<DtState>((set, get) => ({
   take(type) {
     const d = IC[type];
     if (!d) return;
-    if (!d.outputs) { say(`IC ${type} comes in with Expt ${d.expt}: its drawer stays shut for now`, 'info', 3600); return; }
+    if (!works(d)) { say(`IC ${type} is not used in these practicals: its drawer stays shut`, 'info', 3600); return; }
     set({ hand: type });
     say(`IC ${type} in hand: pull a ZIF socket's lever up (U1 to U6) and click the socket to put it in · a click anywhere else puts it back`, 'ok', 4200);
   },

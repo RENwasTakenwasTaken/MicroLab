@@ -2,7 +2,7 @@
 // and patch cords, camera views, the setup guide (each step read from the real state of the bench)
 // and tooltips. Bench, wall, camera keys and tooltips are shared with the EP lab.
 
-import { Suspense, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -45,9 +45,10 @@ import { usePcmSetup } from './pcm/setup.tsx';
 import { TrainerKit } from '../dcd/trainer/TrainerKit.tsx';
 import { panelToWorld as dtPanelToWorld } from '../dcd/trainer/layout.ts';
 import { RACK, drawerWorld } from '../dcd/trainer/Rack.tsx';
-import { useTrainerSetup } from '../dcd/trainer/setup.tsx';
+import { useBcdAdderSetup, useDecoderSetup, useMuxSetup, useTrainerSetup } from '../dcd/trainer/setup.tsx';
+import { useCounterSetup, useJkSetup, useShiftSetup } from '../dcd/trainer/setupSeq.tsx';
 import { useDt } from '../dcd/trainer/state.ts';
-import { BenchCords, CarryController, SocketTargets, carryPos } from './Cords.tsx';
+import { BenchCords, CarryController, SocketTargets, carryPos, putDown } from './Cords.tsx';
 import { scopeLive } from './scope/menus.ts';
 import { Tds1002 } from './scope/Tds1002.tsx';
 import { BENCH, usePce, type PceView } from './store.ts';
@@ -132,13 +133,13 @@ function onSceneClick(e: ThreeEvent<MouseEvent>) {
   if (!st.carrying || e.delta > 6) return;
   e.stopPropagation();
   if (st.snap) st.attach(st.carrying, st.snap);
-  else st.drop([e.point.x, Math.max(DESK_Y + 3, e.point.y + 2), e.point.z]);
+  else putDown(e.point, e.face ? e.face.normal.clone().transformDirection(e.object.matrixWorld).y : 0, e.camera.position);
 }
 
 function CarryHint() {
   const label = usePce((s) => (s.carrying ? s.plugs[s.carrying]?.label : ''));
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { const st = usePce.getState(); if (e.key === 'Escape' && st.carrying) st.drop([carryPos.x, DESK_Y + 3, carryPos.z]); };
+    const key = (e: KeyboardEvent) => { const st = usePce.getState(); if (e.key === 'Escape' && st.carrying) putDown(carryPos.clone().setY(DESK_Y), 1); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, []);
@@ -167,7 +168,20 @@ function MfGuide() { return <SetupPanel data={useMfSetup()} />; }
 function FskGuide() { return <SetupPanel data={useFskSetup()} />; }
 function DsssGuide() { return <SetupPanel data={useDsssSetup()} />; }
 function PcmGuide() { return <SetupPanel data={usePcmSetup()} />; }
-function TrainerGuide() { return <SetupPanel data={useTrainerSetup()} />; }
+function GatesGuide() { return <SetupPanel data={useTrainerSetup()} />; }
+function MuxGuide() { return <SetupPanel data={useMuxSetup()} />; }
+function DecoderGuide() { return <SetupPanel data={useDecoderSetup()} />; }
+function BcdAdderGuide() { return <SetupPanel data={useBcdAdderSetup()} />; }
+function JkGuide() { return <SetupPanel data={useJkSetup()} />; }
+function CounterGuide() { return <SetupPanel data={useCounterSetup()} />; }
+function ShiftGuide() { return <SetupPanel data={useShiftSetup()} />; }
+const TRAINER_GUIDES: Record<string, () => ReactNode> = { gates: GatesGuide, mux: MuxGuide, decoder: DecoderGuide, bcdadder: BcdAdderGuide, jk: JkGuide, counters: CounterGuide, shift: ShiftGuide };
+/** The digital trainer serves several experiments, each with its own guide. */
+function TrainerGuide() {
+  const exp = usePce((s) => s.exp);
+  const Guide = TRAINER_GUIDES[exp] ?? GatesGuide;
+  return <Guide />;
+}
 
 /** The trainer for the experiment, and the instruments that go with it. */
 function KitOnBench() {

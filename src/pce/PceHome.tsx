@@ -16,7 +16,7 @@ export function PceHome() {
         <div className="brand">
           <div className="brand-mark"><Icon name="wave" size={20} /></div>
           <div>
-            <div className="brand-name">PICT KA μLab <span>PCE Lab</span></div>
+            <div className="brand-name">Microlab <span>PCE Lab</span></div>
             <div className="brand-sub">Principles of Communication Engineering Lab</div>
           </div>
         </div>

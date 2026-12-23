@@ -27,7 +27,7 @@ export interface DmmState { on: boolean; mode: DmmMode; ac: boolean }
 
 export const BENCH: Record<KitId, KitBench> = { am: AM_BENCH, fm: FM_BENCH, pam: PAM_BENCH, pcm: PCM_BENCH, lc: LC_BENCH, mf: MF_BENCH, fsk: FSK_BENCH, dsss: DSSS_BENCH, dt: DT_BENCH };
 /** Which kit each experiment puts on the bench. */
-export const KIT_OF: Record<string, KitId> = { am: 'am', fm: 'fm', pam: 'pam', pcm: 'pcm', lc: 'lc', mf: 'mf', fsk: 'fsk', dsss: 'dsss', gates: 'dt' };
+export const KIT_OF: Record<string, KitId> = { am: 'am', fm: 'fm', pam: 'pam', pcm: 'pcm', lc: 'lc', mf: 'mf', fsk: 'fsk', dsss: 'dsss', gates: 'dt', mux: 'dt', decoder: 'dt', bcdadder: 'dt', jk: 'dt', counters: 'dt', shift: 'dt' };
 /** A probe's ground lead reaches this far from its tip. */
 export const GND_LEAD = 120;
 /** Banana plugs stack: this many fit one socket. */
@@ -36,6 +36,8 @@ const STACK = 3;
 const Y = DESK_Y + 3;
 
 interface PceState {
+  /** the experiment on the bench: several share the digital trainer */
+  exp: string;
   /** the trainer on the bench */
   kit: KitId;
   plugs: Record<string, PcePlug>;
@@ -57,7 +59,8 @@ interface PceState {
   setDmm(p: Partial<DmmState>): void;
   pick(id: string): void;
   attach(id: string, socket: string): boolean;
-  drop(at: V3): void;
+  /** Puts the carried plug down; `on` is the height of the surface there, if it is not the desk. */
+  drop(at: V3, on?: number): void;
   notify(text: string, kind?: 'ok' | 'err' | 'info', ms?: number): void;
 }
 
@@ -76,6 +79,7 @@ useSockets(BENCH.am.sockets);
 
 export const usePce = create<PceState>((set, get) => ({
   ...initial('am'),
+  exp: 'am',
   view: 'lab',
   viewNonce: 0,
   setView: (view) => set({ view, viewNonce: get().viewNonce + 1 }),
@@ -130,7 +134,7 @@ export const usePce = create<PceState>((set, get) => ({
       // the ground lead is short: it comes off when the probe moves out of its reach
       const clip = plugs[`${id}g`];
       if (clip.attachedTo && dist(SOCKET[clip.attachedTo].pos, s.pos) > GND_LEAD) {
-        plugs[clip.id] = { ...clip, attachedTo: null, rest: [s.pos[0] + 40, Y, s.pos[2] + 70] };
+        plugs[clip.id] = { ...clip, attachedTo: null, rest: [s.pos[0] + 40, Y, s.pos[2] + 70], on: undefined };
         extra = ' · its ground clip came off: clip it to a GND pin near the probe';
       }
     }
@@ -139,11 +143,11 @@ export const usePce = create<PceState>((set, get) => ({
     else get().notify(`${p.label} → ${name(socket)}${extra}`, extra ? 'info' : 'ok', extra ? 4500 : 2200);
     return true;
   },
-  drop(at) {
+  drop(at, on) {
     const id = get().carrying;
     if (!id) return;
     const plugs = { ...get().plugs };
-    plugs[id] = { ...plugs[id], attachedTo: null, rest: at };
+    plugs[id] = { ...plugs[id], attachedTo: null, rest: at, on };
     set({ plugs, carrying: null, snap: null });
   },
 }));
@@ -156,7 +160,7 @@ export function resetPceBench(expId?: string) {
   onBenchReset.forEach((f) => f());
   const kit = (expId && KIT_OF[expId]) || usePce.getState().kit;
   useSockets(BENCH[kit].sockets);
-  usePce.setState({ ...initial(kit), view: 'lab', viewNonce: usePce.getState().viewNonce + 1 });
+  usePce.setState({ ...initial(kit), ...(expId ? { exp: expId } : {}), view: 'lab', viewNonce: usePce.getState().viewNonce + 1 });
 }
 
 export const mainsIn = (s = usePce.getState()) => s.plugs.mains.attachedTo === 'wall';

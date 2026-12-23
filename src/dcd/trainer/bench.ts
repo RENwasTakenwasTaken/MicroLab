@@ -6,9 +6,10 @@ import type { CordDef, KitBench, PcePlug, SocketDef, V3 } from '../../pce/kit.ts
 import { KIT_POS, WALL_SOCKET } from '../../pce/world.ts';
 import { BOX, LEVEL, PANEL, PARTS, SOCKS, panelToWorld } from './layout.ts';
 
-// twelve red cords and twelve black ones
+// 24 red cords and 24 black ones: a 1-digit BCD adder with its result on the two displays takes 43
+const ROW = 24;
 const C = { red: '#d3251f', black: '#1d1e21' };
-const COLORS: (keyof typeof C)[] = Array.from({ length: 24 }, (_, i) => (i < 12 ? 'red' : 'black'));
+const COLORS: (keyof typeof C)[] = Array.from({ length: 2 * ROW }, (_, i) => (i < ROW ? 'red' : 'black'));
 const CORDS: CordDef[] = COLORS.map((c, i) => ({ id: `c${i + 1}`, name: `Cord ${i + 1} (${c})`, reach: 470, wire: C[c], ends: [C[c], C[c]] }));
 
 const Y = DESK_Y + 3;
@@ -19,7 +20,7 @@ function plugs(): Record<string, PcePlug> {
   // cords laid out side by side on the desk, left of the tray: the red ones behind, the black ones in front
   const left = KIT_POS[0] - BOX.w / 2;
   CORDS.forEach((c, i) => {
-    const x = left - 34 - (i % 12) * 13, z = KIT_POS[2] - 60 + Math.floor(i / 12) * 100;
+    const x = left - 34 - (i % ROW) * 10.5, z = KIT_POS[2] - 60 + Math.floor(i / ROW) * 100;
     add(`${c.id}:a`, 'sleeve', `${c.name}, end A`, c.id, [x, Y, z]);
     add(`${c.id}:b`, 'sleeve', `${c.name}, end B`, c.id, [x, Y, z + 70]);
   });

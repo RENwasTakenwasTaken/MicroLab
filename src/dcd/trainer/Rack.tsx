@@ -8,7 +8,7 @@ import { DESK_Y } from '../../lab3d/world.ts';
 import { useHover } from '../../three/interactive.tsx';
 import { busy } from '../../pce/parts3d.tsx';
 import type { V3 } from '../../pce/kit.ts';
-import { DRAWERS, IC } from './ics.ts';
+import { DRAWERS, IC, works } from './ics.ts';
 import { useDt } from './state.ts';
 import { drawerLabel } from './textures.ts';
 
@@ -36,7 +36,7 @@ function Drawer({ i, type }: { i: number; type: string }) {
   const d = type ? IC[type] : null;
   const hover = useHover({
     name: d ? `IC ${d.id}` : 'Empty drawer',
-    info: d ? `${d.name}, ${d.pins} pins (VCC pin ${d.vcc}, GND pin ${d.gnd}).${d.outputs ? '\nClick to take one out.' : `\nUsed from Expt ${d.expt}: not issued yet.`}` : 'Nothing is kept here.',
+    info: d ? `${d.name}, ${d.pins} pins (VCC pin ${d.vcc}, GND pin ${d.gnd}).${works(d) ? '\nClick to take one out.' : '\nNot used in these practicals.'}` : 'Nothing is kept here.',
     live: () => { const h = useDt.getState().hand; return h ? `IC ${h} in hand · click the rack to put it back` : ''; },
   });
   const click = () => { const s = useDt.getState(); if (s.hand) s.putBack(); else if (type) s.take(type); };

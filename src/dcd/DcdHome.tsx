@@ -1,11 +1,10 @@
-// DCD lab index: the eight practicals of the Digital Circuit Design Lab, all on one trainer board.
+// DCD lab index: the practicals of the Digital Circuit Design Lab, all on one trainer board.
 
 import { Icon } from '../ui/icons.tsx';
 import { DCD_EXPERIMENTS } from './experiments.ts';
 
 const CO_NAME: Record<string, string> = {
   CO1: 'Combinational and sequential circuits with ICs',
-  CO2: 'VHDL design and simulation',
 };
 
 export function DcdHome() {
@@ -15,7 +14,7 @@ export function DcdHome() {
         <div className="brand">
           <div className="brand-mark"><Icon name="board" size={20} /></div>
           <div>
-            <div className="brand-name">PICT KA μLab <span>DCD Lab</span></div>
+            <div className="brand-name">Microlab <span>DCD Lab</span></div>
             <div className="brand-sub">Digital Circuit Design Lab</div>
           </div>
         </div>
@@ -26,7 +25,7 @@ export function DcdHome() {
           <h1>DCD Lab.</h1>
           <p>
             The department&apos;s digital trainer board in 3D, with a rack of ICs beside it: take an IC, put it in a ZIF socket,
-            wire it with patch cords and watch the LEDs. The first practical is ready; the others will follow.
+            wire it with patch cords and watch the LEDs.
           </p>
         </section>
         {Object.keys(CO_NAME).map((co) => (

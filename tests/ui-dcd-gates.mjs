@@ -25,7 +25,7 @@ ok('landing page offers the DCD lab', true);
 await page.goto('http://localhost:5173/#/dcd');
 await page.waitForSelector('.exp-card', { timeout: 30000 });
 const cards = await page.$$eval('.exp-card', (els) => els.map((e) => [e.getAttribute('href'), e.classList.contains('planned')]));
-ok('DCD lab lists 8 experiments; Expt 1 is ready', cards.length === 8 && cards[0][0] === '#/dcd/exp/gates' && !cards[0][1] && cards.slice(1).every((c) => c[1]), JSON.stringify(cards.slice(0, 2)));
+ok('DCD lab lists 7 experiments; all are ready', cards.length === 7 && ['gates', 'mux', 'decoder', 'bcdadder', 'jk', 'counters', 'shift'].every((id, i) => cards[i][0] === `#/dcd/exp/${id}` && !cards[i][1]), JSON.stringify(cards));
 
 await page.goto('http://localhost:5173/#/dcd/exp/gates');
 await page.waitForSelector('.pce-lab canvas', { timeout: 60000 });
@@ -204,6 +204,26 @@ await page.keyboard.press('Escape'); await sleep(200);
 ok('Esc puts the IC in hand back in the rack', (await page.evaluate(() => window.__pce.dt.store.getState().hand)) === null);
 await click(await page.evaluate(([x, y]) => window.__pce3d.dtPanel(x, y, 8), L.sw));
 ok('clicking logic switch 5 flips it', (await st((s) => s.getState().knobs.sw5)) === 1);
+
+// ---- a plug let go over the kit lies on the kit, not under it
+await freeAll();
+const lie = (id) => st((s, k) => { const p = s.getState().plugs[k]; return { at: p.rest, on: p.on ?? null, held: s.getState().carrying }; }, id);
+const letGo = async (id, p) => { await st((s, k) => s.getState().pick(k), id); await sleep(200); await click(p); return lie(id); };
+const top = await page.evaluate(async () => (await import('/src/pce/world.ts')).KIT_POS[1] + (await import('/src/dcd/trainer/layout.ts')).LEVEL.rim);
+let d = await letGo('c1:a', await page.evaluate(() => window.__pce3d.dtPanel(178, 150, 1)));
+ok('a plug dropped on the board lies on top of the kit', d.held === null && d.on === top, JSON.stringify(d));
+await attach('c1:b', 'sw.8');
+d = await letGo('c2:a', await page.evaluate(() => window.__pce3d.dtPanel(-9, 150, 12)));
+ok('a plug dropped on the tray\'s rim lies on it', d.on === top, JSON.stringify(d));
+await view('lab');
+d = await letGo('c3:a', await page.evaluate(() => { const p = window.__pce3d.dtPanel(178, 0, 0); return [p[0], p[1] + 200, p[2] - 45]; }));
+ok('a plug dropped against the lid slides down onto the kit', d.on === top, JSON.stringify(d));
+d = await letGo('c4:a', [150, -7, 330]);
+ok('a plug dropped on the desk lies on the desk', d.on === null && Math.abs(d.at[1] + 4) < 0.1, JSON.stringify(d));
+await st((s) => s.getState().pick('c1:a')); await page.keyboard.press('Escape'); await sleep(200);
+ok('Esc puts the carried plug down', (await lie('c1:a')).held === null);
+d = await letGo('c1:a', await page.evaluate(() => window.__pce3d.dtPanel(178, 150, 1)));
+await page.evaluate(() => { const [x, , z] = window.__pce3d.dtPanel(178, 150, 1); window.__pce3d.look([x - 120, 230, z + 240], [x, 60, z]); }); await sleep(700); await shot('dropped');
 
 ok('no page errors during the run', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();

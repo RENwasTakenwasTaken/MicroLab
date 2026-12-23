@@ -3,11 +3,12 @@
 // setup guide uses: what each LED computes from the switches, worked out from the wiring itself.
 
 import type { PcePlug } from '../../pce/kit.ts';
-import { kitPowered, usePce, type Knobs } from '../../pce/store.ts';
+import { kitPowered, onBenchReset, usePce, type Knobs } from '../../pce/store.ts';
 import { now, type Source } from '../../pce/wiring.ts';
-import { IC, icPinAt, zifPin } from './ics.ts';
-import { ZIF_IDS, type ZifId } from './layout.ts';
-import { buildNets, segments, solve, type Frame, type Level, type Solved } from './logic.ts';
+import { ADDER, IC, icPinAt, zifPin } from './ics.ts';
+import { findCycles, word, type Cycle } from './cycles.ts';
+import { SOCKS, ZIF_IDS, type ZifId } from './layout.ts';
+import { buildNets, segments, solve, type Frame, type Level, type Memo, type Solved } from './logic.ts';
 import { MONO_T, seated, useDt } from './state.ts';
 
 export const switches = (k: Knobs) => Array.from({ length: 12 }, (_, i) => (k[`sw${i}`] > 0.5 ? 1 : 0));
@@ -17,8 +18,14 @@ const frameNow = (t: number, clk?: 0 | 1): Frame => {
   return { on: kitPowered(s), sw: switches(s.knobs), clk: clk ?? (fast ? 1 : ((Math.floor(t * 2) % 2) as 0 | 1)), mono: t - d.monoAt < MONO_T ? 1 : 0, ics: seated(d) };
 };
 
-/** IC outputs as they stand on the bench (latches remember through this). */
-const state = new Map<string, 0 | 1>();
+/** The ICs as they stand on the bench (latches, flip-flops and counters remember through this). */
+const state: Memo = new Map();
+/** What the clock edges found on the control inputs since the bench was laid out, e.g. "jk:11". */
+const edges = new Set<string>();
+onBenchReset.push(() => { state.clear(); edges.clear(); memo.v = null; });
+const hasMemory = (ics: Record<ZifId, string | null>) => ZIF_IDS.some((z) => ics[z] && IC[ics[z]!].memory);
+/** Most periods of the 1 kHz clock worked out for one picture; a slow computer then counts slower than 1 kHz. */
+const MAX_CYCLES = 20;
 
 export interface Shown {
   on: boolean; short: boolean; unstable: boolean;
@@ -32,13 +39,14 @@ export interface Shown {
 }
 const memo = { t: -1, v: null as Shown | null };
 
-/** What the board shows at bench time t. On the 1 kHz clock both halves of the cycle are averaged, as the eye does. */
+/** What the board shows at bench time t. On the 1 kHz clock every period since the last picture is run and averaged, as the eye does. */
 export function shown(t = now()): Shown {
   if (memo.v && Math.abs(t - memo.t) < 0.004) return memo.v;
   const plugs = usePce.getState().plugs, nets = buildNets(plugs);
   const fast = usePce.getState().knobs.clk1k > 0.5;
-  const frames = fast ? [frameNow(t, 1), frameNow(t, 0)] : [frameNow(t)];
-  const runs = frames.map((f) => solve(nets, f, state));
+  const cycles = hasMemory(seated(useDt.getState())) && memo.v ? Math.min(MAX_CYCLES, Math.max(1, Math.round((t - memo.t) * 1000))) : 1;
+  const frames = fast ? Array.from({ length: 2 * cycles }, (_, i) => frameNow(t, i % 2 ? 0 : 1)) : [frameNow(t)];
+  const runs = frames.map((f) => solve(nets, f, state, (e) => edges.add(e)));
   const res = runs[runs.length - 1], f = frames[0];
   const lvl = (r: Solved, id: string): Level => r.level[nets.of.get(id)!];
   const mean = (g: (r: Solved, i: number) => number) => runs.reduce((a, r, i) => a + g(r, i), 0) / runs.length;
@@ -64,6 +72,26 @@ export function levelAt(id: string): Level {
 }
 
 // ------------------------------------------------------------------ analysis for the setup guide
+export interface Running {
+  /** what the LEDs and displays show now (see word()) */
+  word: string;
+  /** state of each IC with memory now */
+  q: Partial<Record<ZifId, number>>;
+  edges: ReadonlySet<string>;
+  res: Solved;
+  cycles: Cycle[];
+}
+let known: { on: string; cycles: Cycle[] } | null = null;
+/** The board in operation: what it shows now, and how it goes on when each clock source keeps pulsing. */
+export function running(): Running {
+  const s = shown(), f = frameNow(memo.t), nets = s.res.nets;
+  const q = Object.fromEntries(ZIF_IDS.flatMap((z) => { const v = f.ics[z] ? state.get(`${z}.${f.ics[z]}.q`) : undefined; return v === undefined ? [] : [[z, v]]; })) as Running['q'];
+  const qs = JSON.stringify(q), setting = JSON.stringify([nets.key, f.on, f.sw, f.ics]);
+  // while the ICs go round a cycle that is already known there is nothing new to work out
+  if (known?.on !== setting || !known.cycles.length || !known.cycles.every((c) => c.states.has(qs))) known = { on: setting, cycles: findCycles(nets, f, state) };
+  return { word: word(s.res), q, edges, res: s.res, cycles: known.cycles };
+}
+
 export interface GateUse { type: string; zif: ZifId; inputs: number[]; led: number }
 export interface Analysis {
   short: boolean; fights: boolean; unstable: boolean;
@@ -138,6 +166,61 @@ export function findAdder(a: Analysis, inputs: 2 | 3): { sw: number[]; sum: numb
     if (s >= 0 && cy >= 0) return { sw: c.map((i) => a.used[i]), sum: s, carry: cy };
   }
   return null;
+}
+
+export interface AdderUse {
+  zif: ZifId;
+  /** switches that set A and B, least significant bit first */
+  a: number[]; b: number[];
+  /** switch that complements B and feeds C0 (the mode input of an adder / subtractor) */
+  m: number | null;
+  /** switch on C0 alone */
+  c0: number | null;
+  /** all four sum bits and C4 can be seen on LEDs or a display */
+  shown: boolean;
+  /** the LEDs or displays give the BCD sum of A and B (a units digit and a carry) for every pair of digits */
+  bcd: boolean;
+}
+
+/**
+ * Finds each 7483 whose numbers A and B are set by eight switches, and what is built around it. Told from how
+ * the board answers to the switches, not from the cords, so any correct circuit counts whichever gates it uses.
+ */
+export function findBinaryAdders(plugs: Record<string, PcePlug>, ics: Record<ZifId, string | null>, on: boolean): AdderUse[] {
+  const mine = ZIF_IDS.filter((z) => ics[z] === '7483');
+  if (!on || !mine.length) return [];
+  const nets = buildNets(plugs), all = Array.from({ length: 12 }, (_, i) => i);
+  const run = (high: number[]) => solve(nets, { on, sw: all.map((i) => (high.includes(i) ? 1 : 0)), clk: 0, mono: 0, ics }, new Map());
+  const base = run([]), wired = all.filter((i) => nets.members[nets.of.get(`sw.${i}`)!].length > 1);
+  if (base.short || wired.length < 8) return [];
+  const one = new Map(wired.map((i) => [i, run([i])]));
+  const on1 = (r: Solved, z: ZifId, pin: number) => r.level[nets.of.get(`${z}.p${zifPin(16, pin)}`)!] !== 0;
+  const word = (n: number, sw: number[]) => sw.filter((_, i) => (n >> i) & 1);
+  return mine.filter((z) => base.powered[z]).flatMap((z): AdderUse[] => {
+    const pins = [...ADDER.a, ...ADDER.b, ADDER.c0], owner = new Map<number, number[]>();
+    let m: number | null = null;
+    for (const s of wired) {
+      const moved = pins.filter((p) => on1(one.get(s)!, z, p) !== on1(base, z, p));
+      if (moved.length === 5 && [...ADDER.b, ADDER.c0].every((p) => moved.includes(p))) m = s;
+      else for (const p of moved) owner.set(p, [...(owner.get(p) ?? []), ...(moved.length === 1 ? [s] : [s, s])]);
+    }
+    const from = (p: number) => { const o = owner.get(p); return o?.length === 1 && !on1(base, z, p) ? o[0] : -1; };
+    const a = ADDER.a.map(from), b = ADDER.b.map(from);
+    if ([...a, ...b].includes(-1)) return [];
+    // with B = 1111 the mode input must bring every B pin to 0: an EX-OR does, an OR would not
+    if (m !== null) { const r = run([...b, m]); if (ADDER.b.some((p) => on1(r, z, p))) m = null; }
+    const eye = (id: string) => id.startsWith('led.') || id.startsWith('seg.');
+    const shown = [...ADDER.s, ADDER.c4].every((p) => nets.members[nets.of.get(`${z}.p${zifPin(16, p)}`)!].some(eye));
+    // LEDs and display inputs that could still be bit i of the BCD sum: units 1, 2, 4, 8 and the carry
+    let could = Array.from({ length: 5 }, () => SOCKS.filter((s) => eye(s.id) && nets.members[nets.of.get(s.id)!].length > 1).map((s) => nets.of.get(s.id)!));
+    for (let x = 9; x >= 0 && could.every((c) => c.length); x--) for (let y = 9; y >= 0; y--) {
+      const r = run([...word(x, a), ...word(y, b)]), want = ((x + y) % 10) | (x + y > 9 ? 16 : 0);
+      could = could.map((c, i) => c.filter((n) => (r.level[n] === 1 ? 1 : 0) === ((want >> i) & 1)));
+      if (could.some((c) => !c.length)) break;
+    }
+    const c0 = owner.get(ADDER.c0);
+    return [{ zif: z, a, b, m, c0: c0?.length === 1 ? c0[0] : null, shown, bcd: could.every((c) => c.length > 0) }];
+  });
 }
 
 /** Tooltip text for a ZIF breakout socket: which IC pin it is. */
