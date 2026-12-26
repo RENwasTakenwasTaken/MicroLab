@@ -244,7 +244,7 @@ export function drawDmm(s: CanvasScreen, on: boolean, value: string, unit: strin
     g.fillStyle = '#1b231a'; g.font = '700 22px Arial'; g.textBaseline = 'middle';
     flags.forEach((f, i) => g.fillText(f, 18 + i * 70, 26));
     drawDigits(g, value.padStart(5, ' '), 40, 52, 52, 96, 14, '#141a14', 'rgba(20,26,20,0.06)');
-    g.font = '700 34px Arial'; g.fillText(unit, W - 92, 150);
+    g.fillStyle = '#1b231a'; g.font = '700 34px Arial'; g.fillText(unit, W - 92, 150);
   }
   s.end();
 }

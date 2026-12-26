@@ -23,11 +23,11 @@ function Bench() {
 function PceTopBar({ expId }: { expId: string }) {
   const exp = getPceExperiment(expId)!;
   const powered = usePce((s) => kitPowered(s));
-  const lab = exp.lab === 'dcd' ? 'DCD' : 'PCE';
+  const lab = (exp.lab ?? 'pce').toUpperCase(), supplies = exp.lab === 'pege';
   const leave = () => {
-    if (confirm(`Leave Expt ${exp.no} and go back to the ${lab} experiments?\n\nThe bench starts over when you come back: cords unplugged, kit switched off. Readings typed in the lab sheet are kept.`)) location.hash = `#/${lab.toLowerCase()}`;
+    if (confirm(`Leave Expt ${exp.no} and go back to the ${lab} experiments?\n\nThe bench starts over when you come back: cords unplugged, ${supplies ? 'supplies and meters' : 'kit'} switched off. Readings typed in the lab sheet are kept.`)) location.hash = `#/${lab.toLowerCase()}`;
   };
-  const reset = () => { if (confirm('Put the bench back as it was at the start? Cords unplugged, kit switched off, oscilloscope settings reset.')) resetPceBench(); };
+  const reset = () => { if (confirm(`Put the bench back as it was at the start? Cords unplugged, ${supplies ? 'supplies and meters switched off' : 'kit switched off, oscilloscope settings reset'}.`)) resetPceBench(); };
   return (
     <div className="topbar">
       <div className="tb-group">
@@ -43,7 +43,7 @@ function PceTopBar({ expId }: { expId: string }) {
       </div>
       <div className="tb-group tb-status">
         <span className={`run-dot ${powered ? 'on' : ''}`} />
-        <span className={`tag ${powered ? 'ok' : ''}`}>{powered ? 'kit powered' : 'kit off'}</span>
+        <span className={`tag ${powered ? 'ok' : ''}`}>{supplies ? (powered ? 'supply on' : 'supplies off') : powered ? 'kit powered' : 'kit off'}</span>
       </div>
     </div>
   );

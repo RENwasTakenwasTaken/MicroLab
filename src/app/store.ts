@@ -50,7 +50,7 @@ export function boardConfigFor(expId: string): PicBoardConfig | Mcs51BoardConfig
 
 interface LabState {
   /** landing: choose a lab · home / exp: EP lab · pce / pce-exp: PCE lab */
-  route: { page: 'landing' } | { page: 'home' } | { page: 'exp'; id: string } | { page: 'pce' } | { page: 'dcd' } | { page: 'pce-exp'; id: string };
+  route: { page: 'landing' } | { page: 'home' } | { page: 'exp'; id: string } | { page: 'pce' } | { page: 'dcd' } | { page: 'pege' } | { page: 'pce-exp'; id: string };
   arch: Arch;
   sources: Record<string, string>;
   breakpoints: Record<string, number[]>;

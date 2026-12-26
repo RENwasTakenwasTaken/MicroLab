@@ -13,21 +13,22 @@ import { FSK_BENCH } from './fsk/bench.ts';
 import { DSSS_BENCH } from './dsss/bench.ts';
 import { PCM_BENCH } from './pcm/bench.ts';
 import { DT_BENCH } from '../dcd/trainer/bench.ts';
+import { SCR_BENCH } from '../pege/scr/bench.ts';
 import type { KitBench, KitId, PcePlug, V3 } from './kit.ts';
 import { SOCKET, dist, useSockets } from './world.ts';
 import { initialScope, type ScopeState } from './scope/state.ts';
 
 export type { PcePlug, PlugKind } from './kit.ts';
-export type PceView = 'lab' | 'kit' | 'top' | 'scope' | 'dmm' | 'rack';
+export type PceView = 'lab' | 'kit' | 'top' | 'scope' | 'dmm' | 'rack' | 'vin' | 'vg' | 'meters' | 'mains';
 export type Knobs = Record<string, number>;
 /** MECO 801 multimeter: POWER, the rotary function switch and SELECT (AC / DC on the volts and current positions). */
 export type DmmMode = 'V' | 'OHM' | 'HZ' | 'UA' | 'MA' | 'A' | 'TEMP';
 export const DMM_MODES: DmmMode[] = ['V', 'OHM', 'HZ', 'UA', 'MA', 'A', 'TEMP'];
 export interface DmmState { on: boolean; mode: DmmMode; ac: boolean }
 
-export const BENCH: Record<KitId, KitBench> = { am: AM_BENCH, fm: FM_BENCH, pam: PAM_BENCH, pcm: PCM_BENCH, lc: LC_BENCH, mf: MF_BENCH, fsk: FSK_BENCH, dsss: DSSS_BENCH, dt: DT_BENCH };
+export const BENCH: Record<KitId, KitBench> = { am: AM_BENCH, fm: FM_BENCH, pam: PAM_BENCH, pcm: PCM_BENCH, lc: LC_BENCH, mf: MF_BENCH, fsk: FSK_BENCH, dsss: DSSS_BENCH, dt: DT_BENCH, scr: SCR_BENCH };
 /** Which kit each experiment puts on the bench. */
-export const KIT_OF: Record<string, KitId> = { am: 'am', fm: 'fm', pam: 'pam', pcm: 'pcm', lc: 'lc', mf: 'mf', fsk: 'fsk', dsss: 'dsss', gates: 'dt', mux: 'dt', decoder: 'dt', bcdadder: 'dt', jk: 'dt', counters: 'dt', shift: 'dt' };
+export const KIT_OF: Record<string, KitId> = { am: 'am', fm: 'fm', pam: 'pam', pcm: 'pcm', lc: 'lc', mf: 'mf', fsk: 'fsk', dsss: 'dsss', gates: 'dt', mux: 'dt', decoder: 'dt', bcdadder: 'dt', jk: 'dt', counters: 'dt', shift: 'dt', scr: 'scr' };
 /** A probe's ground lead reaches this far from its tip. */
 export const GND_LEAD = 120;
 /** Banana plugs stack: this many fit one socket. */
@@ -51,12 +52,17 @@ interface PceState {
   knobs: Knobs;
   scope: ScopeState;
   dmm: DmmState;
+  /** Power Electronics bench: which supplies are switched on, and its loose multimeters */
+  psu: Record<string, boolean>;
+  meters: Record<string, DmmState>;
   toast: { text: string; kind: 'ok' | 'err' | 'info'; at: number; ms: number } | null;
   setView(v: PceView): void;
   setKnob(id: string, v: number): void;
   setPowerSw(on: boolean): void;
   setScope(p: Partial<ScopeState>): void;
   setDmm(p: Partial<DmmState>): void;
+  setPsu(id: string, on: boolean): void;
+  setMeter(id: string, p: Partial<DmmState>): void;
   pick(id: string): void;
   attach(id: string, socket: string): boolean;
   /** Puts the carried plug down; `on` is the height of the surface there, if it is not the desk. */
@@ -74,6 +80,9 @@ const initial = (kit: KitId) => ({
   kit, plugs: BENCH[kit].plugs(), carrying: null, snap: null, powerSw: false,
   knobs: { ...BENCH[kit].knobs }, scope: initialScope(), toast: null,
   dmm: { on: true, mode: 'V', ac: false } as DmmState,
+  psu: Object.fromEntries((BENCH[kit].supplies ?? []).map((id) => [id, false])) as Record<string, boolean>,
+  // loose meters are found switched off, on DC volts with their leads in VΩHz and COM
+  meters: Object.fromEntries((BENCH[kit].meters ?? []).map((id) => [id, { on: false, mode: 'V', ac: false }])) as Record<string, DmmState>,
 });
 useSockets(BENCH.am.sockets);
 
@@ -86,10 +95,15 @@ export const usePce = create<PceState>((set, get) => ({
   setKnob: (id, v) => set({ knobs: { ...get().knobs, [id]: Math.min(1, Math.max(0, v)) } }),
   setScope: (p) => set({ scope: { ...get().scope, ...p } }),
   setDmm: (p) => set({ dmm: { ...get().dmm, ...p } }),
+  setPsu(id, on) {
+    set({ psu: { ...get().psu, [id]: on } });
+    if (on && !supplyOn(id, get())) get().notify('The switch is ON, but this supply\'s mains plug is not in a switchboard socket', 'info', 4000);
+  },
+  setMeter: (id, p) => set({ meters: { ...get().meters, [id]: { ...get().meters[id], ...p } } }),
   notify: (text, kind = 'info', ms = 2800) => set({ toast: { text, kind, at: Date.now(), ms } }),
   setPowerSw(on) {
     set({ powerSw: on });
-    const mains = get().plugs.mains.attachedTo === 'wall';
+    const mains = mainsIn(get());
     if (on && !mains) get().notify('The kit is switched ON, but its mains plug is not in the wall socket', 'info', 4000);
     else get().notify(on ? 'Kit power ON: the pilot lamp lights' : 'Kit power OFF', on ? 'ok' : 'info');
   },
@@ -100,7 +114,7 @@ export const usePce = create<PceState>((set, get) => ({
     const was = p.attachedTo;
     plugs[id] = { ...p, attachedTo: null };
     set({ plugs, carrying: id });
-    if (p.kind === 'ac' && was) get().notify('Mains plug pulled out: the kit has no power', 'info');
+    if (p.kind === 'ac' && was) get().notify(`Mains plug pulled out: ${p.id === 'mains' ? 'the kit' : 'this supply'} has no power`, 'info');
   },
   attach(id, socket) {
     const plugs = { ...get().plugs };
@@ -139,7 +153,8 @@ export const usePce = create<PceState>((set, get) => ({
       }
     }
     set({ plugs, carrying: null, snap: null });
-    if (p.kind === 'ac') get().notify(get().powerSw || BENCH[get().kit].noSwitch ? 'Mains plug in: kit power ON' : 'Mains plug in the wall socket: now switch the kit ON with its own toggle', 'ok', 4200);
+    if (p.kind === 'ac' && p.id !== 'mains') get().notify(`${p.label} → ${name(socket)}${get().psu[p.id.slice(6)] ? ': the supply is ON' : ': now switch the supply on with its MAINS switch'}`, 'ok', 4200);
+    else if (p.kind === 'ac') get().notify(get().powerSw || BENCH[get().kit].noSwitch ? 'Mains plug in: kit power ON' : 'Mains plug in the wall socket: now switch the kit ON with its own toggle', 'ok', 4200);
     else get().notify(`${p.label} → ${name(socket)}${extra}`, extra ? 'info' : 'ok', extra ? 4500 : 2200);
     return true;
   },
@@ -163,6 +178,8 @@ export function resetPceBench(expId?: string) {
   usePce.setState({ ...initial(kit), ...(expId ? { exp: expId } : {}), view: 'lab', viewNonce: usePce.getState().viewNonce + 1 });
 }
 
-export const mainsIn = (s = usePce.getState()) => s.plugs.mains.attachedTo === 'wall';
-/** The kit's supply rails are up: plug in the socket and the toggle ON. */
-export const kitPowered = (s = usePce.getState()) => mainsIn(s) && (s.powerSw || !!BENCH[s.kit].noSwitch);
+export const mainsIn = (s = usePce.getState()) => s.plugs.mains?.attachedTo === 'wall';
+/** A bench supply is working: its MAINS switch is on and its plug is in a socket. */
+export const supplyOn = (id: string, s = usePce.getState()) => !!s.psu[id] && !!s.plugs[`mains:${id}`]?.attachedTo;
+/** The kit's supply rails are up: plug in the socket and the toggle ON (or, for a kit fed by bench supplies, one of them on). */
+export const kitPowered = (s = usePce.getState()) => (BENCH[s.kit].supplies ? BENCH[s.kit].supplies!.some((id) => supplyOn(id, s)) : mainsIn(s) && (s.powerSw || !!BENCH[s.kit].noSwitch));

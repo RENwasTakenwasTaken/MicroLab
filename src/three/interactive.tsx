@@ -559,17 +559,17 @@ export function DcMotor() {
   );
 }
 
-export function TestLamp() {
+/** The small filament lamp in its holder (EP: the relay's load; Power Electronics: the SCR's load). level: 0 dark, 1 at its rated voltage. */
+export function LampBody({ level }: { level: () => number }) {
   const glass = useRef<THREE.MeshStandardMaterial>(null);
   const sprite = useRef<THREE.SpriteMaterial>(null);
-  const hover = useHover({ name: 'Test lamp (relay load)', info: 'Wired between relay COM and NO: it lights when the relay is energised.', live: () => (picBoard()?.relay ? 'relay ENERGISED' : 'relay released') });
   useFrame(() => {
-    const on = !!picBoard()?.relay;
-    if (glass.current) glass.current.emissiveIntensity = on ? 2.2 : 0.02;
-    if (sprite.current) sprite.current.opacity = on ? 0.85 : 0;
+    const on = level();
+    if (glass.current) glass.current.emissiveIntensity = 0.02 + 2.18 * on;
+    if (sprite.current) sprite.current.opacity = Math.min(1, 0.85 * on);
   });
   return (
-    <group position={[160, -5, 78]} {...hover}>
+    <>
       <Cyl p={[0, 2, 0]} r={9} h={4} m={MAT.black} batch />
       <Cyl p={[0, 7, 0]} r={5} h={6} m={MAT.silver} batch />
       <mesh position={[0, 16, 0]} castShadow>
@@ -579,6 +579,15 @@ export function TestLamp() {
       <sprite position={[0, 16, 0]} scale={[46, 46, 1]}>
         <spriteMaterial ref={sprite} map={glowTexture()} color="#ffcf5a" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} />
       </sprite>
+    </>
+  );
+}
+
+export function TestLamp() {
+  const hover = useHover({ name: 'Test lamp (relay load)', info: 'Wired between relay COM and NO: it lights when the relay is energised.', live: () => (picBoard()?.relay ? 'relay ENERGISED' : 'relay released') });
+  return (
+    <group position={[160, -5, 78]} {...hover}>
+      <LampBody level={() => (picBoard()?.relay ? 1 : 0)} />
     </group>
   );
 }

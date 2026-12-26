@@ -9,11 +9,12 @@ import { FSK_APPARATUS, FSK_OBJECTIVES, FSK_PROCEDURE, FSK_THEORY } from './fsk/
 import { SS_APPARATUS, SS_OBJECTIVES, SS_PROCEDURE, SS_THEORY } from './dsss/sheet.ts';
 import { PCM_APPARATUS, PCM_OBJECTIVES, PCM_PROCEDURE, PCM_THEORY } from './pcm/sheet.ts';
 import { DCD_EXPERIMENTS } from '../dcd/experiments.ts';
+import { PEGE_EXPERIMENTS } from '../pege/experiments.ts';
 
 export interface PceExperiment {
   id: string;
-  /** the lab it belongs to when that is not the PCE lab (the DCD lab shares this bench) */
-  lab?: 'dcd';
+  /** the lab it belongs to when that is not the PCE lab (the DCD and PEGE labs share this bench) */
+  lab?: 'dcd' | 'pege';
   no: number;
   co: string;
   status: 'ready' | 'planned';
@@ -117,5 +118,5 @@ export const PCE_EXPERIMENTS: PceExperiment[] = [
   },
 ];
 
-/** An experiment of any lab that uses this bench: the PCE lab's, or the DCD lab's. */
-export const getPceExperiment = (id: string) => PCE_EXPERIMENTS.find((e) => e.id === id) ?? DCD_EXPERIMENTS.find((e) => e.id === id);
+/** An experiment of any lab that uses this bench: the PCE, DCD or PEGE lab's. */
+export const getPceExperiment = (id: string) => PCE_EXPERIMENTS.find((e) => e.id === id) ?? DCD_EXPERIMENTS.find((e) => e.id === id) ?? PEGE_EXPERIMENTS.find((e) => e.id === id);

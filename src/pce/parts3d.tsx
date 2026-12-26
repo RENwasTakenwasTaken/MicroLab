@@ -71,6 +71,8 @@ const JACK_MAT: Record<string, THREE.Material> = {
   red: new THREE.MeshStandardMaterial({ color: '#d2281e', roughness: 0.4 }),
   yellow: new THREE.MeshStandardMaterial({ color: '#f0cd1c', roughness: 0.45 }),
   black: new THREE.MeshStandardMaterial({ color: '#1c1c1e', roughness: 0.4 }),
+  green: new THREE.MeshStandardMaterial({ color: '#0f7a4a', roughness: 0.4 }),
+  orange: new THREE.MeshStandardMaterial({ color: '#ee7a1c', roughness: 0.4 }),
   metal: new THREE.MeshStandardMaterial({ color: '#c9ccd0', metalness: 0.5, roughness: 0.3 }),
   hole: new THREE.MeshBasicMaterial({ color: '#101010' }),
   knob: new THREE.MeshStandardMaterial({ color: '#232427', roughness: 0.35 }),
@@ -78,7 +80,7 @@ const JACK_MAT: Record<string, THREE.Material> = {
 };
 
 /** 4 mm banana socket standing on a panel; pos is its foot. The tooltip lists what is plugged into it. */
-export function BananaJack({ id, pos, color, height, name, info }: { id: string; pos: [number, number, number]; color: 'red' | 'yellow' | 'black'; height: number; name: string; info: string }) {
+export function BananaJack({ id, pos, color, height, name, info }: { id: string; pos: [number, number, number]; color: 'red' | 'yellow' | 'black' | 'green' | 'orange'; height: number; name: string; info: string }) {
   const hover = useHover({
     name, info,
     live: () => {
@@ -96,17 +98,20 @@ export function BananaJack({ id, pos, color, height, name, info }: { id: string;
   );
 }
 
-/** Panel pot with a black pointer knob: drag sideways or scroll to turn. sweep: half of its travel, radians. */
-export function PanelPot({ id, pos, name, info, sweep, r = 9 }: { id: string; pos: [number, number, number]; name: string; info: string; sweep: number; r?: number }) {
+/**
+ * Panel pot with a black pointer knob: drag sideways or scroll to turn. sweep: half of its travel, radians.
+ * travel: pixels of drag from one end to the other; wheel: one scroll step, and one with Shift.
+ */
+export function PanelPot({ id, pos, name, info, sweep, r = 9, travel = 320, wheel = [0.002, 0.02], hint = ' Set the value with the oscilloscope.', live }: { id: string; pos: [number, number, number]; name: string; info: string; sweep: number; r?: number; travel?: number; wheel?: [number, number]; hint?: string; live?: () => string }) {
   const rotor = useRef<THREE.Group>(null);
   const lock = useOrbitLock(), zoom = useZoomLock();
   const drag = useRef<{ x: number; v: number } | null>(null);
   const hover = useHover({
-    name, info: `${info}\nDrag sideways to turn · scroll for fine steps (Shift: coarse). Set the value with the oscilloscope.`,
-    live: () => `turned ${Math.round(usePce.getState().knobs[id] * 100)} % of the way`,
+    name, info: `${info}\nDrag sideways to turn · scroll for fine steps (Shift: coarse).${hint}`,
+    live: live ?? (() => `turned ${Math.round(usePce.getState().knobs[id] * 100)} % of the way`),
   });
   useEffect(() => {
-    const move = (e: PointerEvent) => { if (drag.current) usePce.getState().setKnob(id, drag.current.v + (e.clientX - drag.current.x) / 320); };
+    const move = (e: PointerEvent) => { if (drag.current) usePce.getState().setKnob(id, drag.current.v + (e.clientX - drag.current.x) / travel); };
     const up = () => { if (drag.current) { drag.current = null; lock(false); } };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -119,7 +124,7 @@ export function PanelPot({ id, pos, name, info, sweep, r = 9 }: { id: string; po
       onPointerOver={(e) => { hover.onPointerOver(e); zoom(true); }}
       onPointerOut={() => { hover.onPointerOut(); zoom(false); }}
       onPointerDown={(e) => { if (busy() || e.button !== 0) return; e.stopPropagation(); lock(true); drag.current = { x: e.clientX, v: usePce.getState().knobs[id] }; }}
-      onWheel={(e) => { e.stopPropagation(); const s = usePce.getState(); s.setKnob(id, s.knobs[id] - Math.sign(e.deltaY) * (e.shiftKey ? 0.02 : 0.002)); }}>
+      onWheel={(e) => { e.stopPropagation(); const s = usePce.getState(); s.setKnob(id, s.knobs[id] - Math.sign(e.deltaY || e.deltaX) * wheel[e.shiftKey ? 1 : 0]); }}>
       <group ref={rotor}>
         <mesh position={[0, 9, 0]} castShadow material={JACK_MAT.knob} onBeforeRender={onFrame}><cylinderGeometry args={[r * 0.88, r, 16, 28]} /></mesh>
         <mesh position={[0, 17.1, -r * 0.5]} material={JACK_MAT.mark}><boxGeometry args={[1.1, 0.3, r * 0.75]} /></mesh>

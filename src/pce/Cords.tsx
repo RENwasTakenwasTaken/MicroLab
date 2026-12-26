@@ -31,12 +31,42 @@ const STACK_STEP = 24;
 
 /** side: for an angled plug, the way its wire leaves the body (at right angles to dir). */
 interface Pose { pos: THREE.Vector3; dir: THREE.Vector3; side?: THREE.Vector3 }
-/** Angled 2 mm plug: where the wire leaves it, along its axis and out to the side (mm). */
-const ELBOW = { up: 18.2, out: 8.4 };
+/** Angled plug: where the wire leaves it, along its axis and out to the side, and how far apart stacked ones sit (mm). */
+interface Elbow { up: number; out: number; step: number }
+const ELBOW: Elbow = { up: 18.2, out: 8.4, step: SLEEVE_STACK };
+/** The same plug in the 4 mm size, for banana sockets. */
+const ELBOW4: Elbow = { up: 25.5, out: 12.5, step: 26 };
+const elbowOf = (p: PcePlug) => (p.kind === 'banana' ? ELBOW4 : ELBOW);
 const partner = (id: string) => (id.endsWith(':a') ? `${id.slice(0, -1)}b` : `${id.slice(0, -1)}a`);
 /** How many cord plugs already sit in a socket. */
-const stacked = (plugs: Plugs, socket: string, carrying: string | null) => Object.values(plugs).filter((q) => q.kind === 'sleeve' && q.attachedTo === socket && q.id !== carrying).length;
+const stacked = (plugs: Plugs, socket: string, carrying: string | null) => Object.values(plugs).filter((q) => (q.kind === 'sleeve' || q.kind === 'banana') && q.attachedTo === socket && q.id !== carrying).length;
 const flat = (v: THREE.Vector3) => { v.y = 0; return v.lengthSq() < 1 ? V(0.3, 0, 1).normalize() : v.normalize(); };
+
+/** Which way the wire of an angled plug leaves it: towards the cord's other end, a little to one side. */
+function elbowSide(p: PcePlug, plugs: Plugs, carrying: string | null, pos: THREE.Vector3, axis: THREE.Vector3) {
+  const f = p.home ? null : plugs[partner(p.id)], fs = f && f.id !== carrying && f.attachedTo ? SOCKET[f.attachedTo] : null;
+  const to = (p.home ? V(...p.home) : f!.id === carrying ? carryPos.clone() : fs ? V(...fs.pos) : V(...f!.rest)).sub(pos);
+  to.addScaledVector(axis, -to.dot(axis));
+  // out of a front panel the wire hangs down
+  if (axis.y < 0.5) to.setLength(1).add(V(0, -1.2, 0));
+  const near = axis.y > 0.5 && to.length() < 60;
+  if (axis.y < 0.5) return to.normalize();
+  if (to.lengthSq() < 1) to.set(0.3, 0, 1);
+  return to.normalize().applyAxisAngle(axis, (p.id.endsWith(':a') ? 1 : -1) * (near ? 1.1 : 0.45));
+}
+/** An angled 4 mm plug: in a socket (which may face the front), stacked on another, carried, or lying on its elbow. */
+function angledBanana(p: PcePlug, plugs: Plugs, carrying: string | null): Pose {
+  const carried = p.id === carrying, at = carried ? usePce.getState().snap : p.attachedTo, s = at ? SOCKET[at] : null;
+  const dir = s?.dir ? V(...s.dir) : UP.clone();
+  if (carried) return { pos: carryPos.clone(), dir, side: elbowSide(p, plugs, carrying, carryPos, dir) };
+  if (s) {
+    const below = Object.values(plugs).filter((q) => q.attachedTo === s.id && q.id !== carrying && (q.seq ?? 0) < (p.seq ?? 0)).length;
+    return { pos: V(...s.pos).addScaledVector(dir, below * ELBOW4.step), dir, side: elbowSide(p, plugs, carrying, V(...s.pos), dir) };
+  }
+  const pos = V(p.rest[0], (p.on ?? DESK_Y) + 5, p.rest[2]);
+  const far = p.home ?? plugs[partner(p.id)].rest, lie = flat(V(far[0], 0, far[2]).sub(pos));
+  return { pos, dir: lie, side: V(0, 0, 0).crossVectors(lie, UP).multiplyScalar(p.id.endsWith(':a') ? 1 : -1) };
+}
 
 /** Where a plug is and which way its axis points (from its tip to where its cable leaves). */
 export function plugPose(p: PcePlug, plugs: Plugs, carrying: string | null): Pose {
@@ -54,14 +84,7 @@ export function plugPose(p: PcePlug, plugs: Plugs, carrying: string | null): Pos
       return { pos: V(p.rest[0], (p.on ?? DESK_Y) + 4.8, p.rest[2]), dir: V(0.28, 0, 1).normalize() };
     case 'sleeve': {
       // an angled plug turns so that its wire leaves towards the cord's other end, a little to one side
-      const elbow = (pos: THREE.Vector3) => {
-        if (!bench().angled) return undefined;
-        const f = plugs[partner(p.id)], fs = f.id !== carrying && f.attachedTo ? SOCKET[f.attachedTo] : null;
-        const to = (f.id === carrying ? carryPos.clone() : fs ? V(...fs.pos) : V(...f.rest)).sub(pos);
-        to.y = 0;
-        const near = to.length() < 60;
-        return flat(to).applyAxisAngle(UP, (p.id.endsWith(':a') ? 1 : -1) * (near ? 1.1 : 0.45));
-      };
+      const elbow = (pos: THREE.Vector3) => (bench().angled ? elbowSide(p, plugs, carrying, pos, UP) : undefined);
       if (carried) return { pos: carryPos.clone(), dir: UP.clone(), side: elbow(carryPos) };
       // over a pin the sleeve slides down to the cover; in a flush 2 mm socket the plug sits on its rim
       if (s) {
@@ -82,6 +105,7 @@ export function plugPose(p: PcePlug, plugs: Plugs, carrying: string | null): Pos
       return { pos, dir: flat(probe.clone().sub(pos)) };
     }
     case 'banana': {
+      if (bench().angled) return angledBanana(p, plugs, carrying);
       if (carried) return { pos: carryPos.clone(), dir: UP.clone() };
       if (s) {
         // stackable plugs: later ones sit in the back of the ones already in the socket
@@ -114,7 +138,7 @@ export function putDown(at: THREE.Vector3, up = 0, from?: THREE.Vector3) {
   const { w, d } = bench().box, top = kitTop(), lift = p.kind === 'ac' ? 9 : 3;
   const x = at.x - KIT_POS[0], z = at.z - KIT_POS[2];
   // the open lid leans back behind the kit: what is dropped against it slides down onto the kit
-  const lid = Math.abs(x) < w / 2 + 8 && z < 0 && z > -d / 2 - 130 && at.y > top + 4;
+  const lid = !bench().flatLid && Math.abs(x) < w / 2 + 8 && z < 0 && z > -d / 2 - 130 && at.y > top + 4;
   if (overKit(at) || lid) {
     const inX = Math.max(-w / 2 + 6, Math.min(w / 2 - 6, x)), inZ = Math.max(-d / 2 + 24, Math.min(d / 2 - 6, z));
     st.drop([KIT_POS[0] + inX, top + lift, KIT_POS[2] + inZ], top);
@@ -151,7 +175,7 @@ export function CarryController() {
       if (d < bestD) { bestD = d; best = s.id; }
     }
     if (best !== st.snap) usePce.setState({ snap: best });
-    if (best) carryPos.lerp(V(...SOCKET[best].pos).add(p.kind === 'ac' ? V(0, 0, 26) : V(0, 14 + (p.kind === 'sleeve' && bench().angled ? stacked(st.plugs, best, st.carrying) * SLEEVE_STACK : 0), 0)), 0.5);
+    if (best) carryPos.lerp(V(...SOCKET[best].pos).add(p.kind === 'ac' ? V(0, 0, 26) : (SOCKET[best].dir ? V(...SOCKET[best].dir!) : UP.clone()).multiplyScalar(14 + (bench().angled ? stacked(st.plugs, best, st.carrying) * elbowOf(p).step : 0))), 0.5);
   });
   return null;
 }
@@ -161,10 +185,11 @@ function SocketTarget({ s }: { s: SocketDef }) {
   const snapped = usePce((st) => st.snap === s.id);
   const hot = over || snapped;
   // a socket that already holds cord plugs is marked at the back of the top one, where the next plug goes
-  const under = usePce((st) => (s.kind === 'pin' && BENCH[st.kit].angled ? stacked(st.plugs, s.id, st.carrying) : 0));
+  const under = usePce((st) => (s.kind !== 'ac' && BENCH[st.kit].angled ? stacked(st.plugs, s.id, st.carrying) : 0));
+  const at = V(...s.pos).addScaledVector(s.dir ? V(...s.dir) : UP, under * (s.kind === 'jack' ? ELBOW4.step : ELBOW.step) + (under ? 2 : 0));
   const tip = useHover({ name: s.label, info: under ? 'Click to stack this plug on the one already here' : 'Click to connect here' });
   return (
-    <mesh position={[s.pos[0], s.pos[1] + under * SLEEVE_STACK + (under ? 2 : 0), s.pos[2]]}
+    <mesh position={at}
       onPointerOver={(e) => { tip.onPointerOver(e); setOver(true); }}
       onPointerOut={() => { tip.onPointerOut(); setOver(false); }}
       onClick={(e) => { e.stopPropagation(); const st = usePce.getState(); if (st.carrying) st.attach(st.carrying, s.id); }}>
@@ -201,6 +226,21 @@ function plugBody(p: PcePlug): ReactElement {
         <mesh position={[0, 67, 0]} castShadow material={PM.body}><cylinderGeometry args={[4.4, 3.4, 64, 16]} /></mesh>
         <mesh position={[0, 92, 0]} material={band}><cylinderGeometry args={[4.6, 4.6, 5, 16]} /></mesh>
         <mesh position={[0, 106, 0]} material={PM.black}><cylinderGeometry args={[2.2, 3.6, 16, 12]} /></mesh>
+      </group>
+    );
+  }
+  if (p.kind === 'banana' && bench().angled) {
+    // the same stackable plug as the 2 mm cords, in the 4 mm size
+    const m = colored(p.color ?? '#c4241d'), E = ELBOW4, x0 = 2.6, y0 = 17, lean = Math.atan2(E.out - x0, E.up - y0), reach = Math.hypot(E.out - x0, E.up - y0);
+    return (
+      <group>
+        <mesh position={[0, -6.5, 0]} material={PM.steel}><cylinderGeometry args={[2, 1.8, 14, 12]} /></mesh>
+        <mesh position={[0, 0.6, 0]} material={PM.steel}><cylinderGeometry args={[2.6, 2.6, 1.6, 14]} /></mesh>
+        <mesh position={[0, 13.6, 0]} castShadow material={m}><cylinderGeometry args={[4.5, 3.9, 24.6, 20]} /></mesh>
+        <group position={[x0, y0, 0]} rotation={[0, 0, -lean]}>
+          <mesh position={[0, reach / 2, 0]} castShadow material={m}><cylinderGeometry args={[2.7, 3.7, reach, 14]} /></mesh>
+        </group>
+        <mesh position={[0, 25.95, 0]} rotation={[-Math.PI / 2, 0, 0]} material={PM.bore}><circleGeometry args={[2.2, 14]} /></mesh>
       </group>
     );
   }
@@ -248,6 +288,10 @@ function plugBody(p: PcePlug): ReactElement {
       </group>
     );
   }
+  return <MainsPlug />;
+}
+/** Black mains plug, pins towards -y and its cord leaving at +y. */
+export function MainsPlug() {
   return (
     <group>
       {[-9.5, 9.5].map((x) => <mesh key={x} position={[x, -9, 0]} material={PM.brass}><cylinderGeometry args={[2.4, 2.4, 18, 14]} /></mesh>)}
@@ -318,6 +362,8 @@ function runCurve(r: Run, radius: number) {
   const c = freeCurve(r), floor = DESK_Y + radius + 0.2;
   const n = r.drape ? 64 : 40, pts = c.getPoints(n), top = kitTop() + radius, step = r.a.distanceTo(r.b) / n;
   const { w, d } = bench().box;
+  // instruments standing on the desk, each with its own axes
+  const blocks = r.drape ? (bench().blocks ?? []).map((b) => ({ ...b, c: Math.cos(b.rotY), s: Math.sin(b.rotY), top: DESK_Y + b.top + radius })) : [];
   const least = (p: THREE.Vector3, k: number) => {
     const desk = onDesk(p) ? floor : -Infinity;
     if (!r.drape) return desk;
@@ -325,11 +371,20 @@ function runCurve(r: Run, radius: number) {
     // It also leaves its own plug gradually, so a plug lying close to the kit keeps its cable.
     const past = Math.max(Math.abs(p.x - KIT_POS[0]) - w / 2, Math.abs(p.z - KIT_POS[2]) - d / 2) - 5;
     const near = Math.min(r.a.y + k * step * 3, r.b.y + (n - k) * step * 3);
-    return Math.max(desk, Math.min(top - Math.max(0, past) * 3, near));
+    let y = Math.max(desk, Math.min(top - Math.max(0, past) * 3, near));
+    for (const b of blocks) {
+      const x = p.x - b.pos[0], z = p.z - b.pos[2];
+      const out = Math.max(Math.abs(x * b.c - z * b.s) - b.w / 2, Math.abs(x * b.s + z * b.c) - b.d / 2) - 3;
+      // a tall cabinet only keeps cables out of itself: leads hang freely in front of it
+      y = Math.max(y, Math.min(b.top - Math.max(0, out) * (b.top > 100 ? 60 : 3), near));
+    }
+    return y;
   };
   if (!pts.some((p, k) => p.y < least(p, k))) return c;
   // where the free curve would sag below the desk top (or a cord into the kit), the cable lies on it instead
   pts.forEach((p, k) => { p.y = Math.max(p.y, least(p, k)); });
+  // a cord is stiff: between the edges it rests on it runs straight instead of following every step
+  if (blocks.length) for (let pass = 0; pass < 10; pass++) for (let k = 1; k < n; k++) pts[k].y = Math.max(pts[k].y, (pts[k - 1].y + pts[k + 1].y) / 2);
   return new THREE.CatmullRomCurve3(pts, false, 'centripetal');
 }
 function freeCurve({ a, da, b, db, arch, bow }: Run) {
@@ -373,7 +428,7 @@ function AmKitCord() {
 }
 
 /** Fixed part of a kit's mains cord, along the points its bench data gives. */
-function FixedCord({ pts }: { pts: [number, number, number][] }) {
+export function FixedCord({ pts }: { pts: [number, number, number][] }) {
   const geo = useMemo(() => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => V(...p)), false, 'centripetal'), 48, 2.4, 8, false), [pts]);
   return <mesh geometry={geo} material={PM.black} castShadow />;
 }
@@ -384,12 +439,18 @@ const mainsRun: RunOf = (ps, c) => {
   const q = pose('mains', ps, c);
   return { a: V(...bench().cordFoot), da: V(-0.5, 0.1, -0.85).normalize(), b: along(q, LEN.ac), db: up(q.dir, -0.3) };
 };
+/** Where the wire leaves a plug and which way: an angled plug's goes out through the elbow on its side. */
+const wireEnd = (q: Pose, E: Elbow, len: number) => (q.side ? q.pos.clone().addScaledVector(q.dir, E.up).addScaledVector(q.side, E.out) : along(q, len));
+const wireOut = (q: Pose) => (q.side ? q.side.clone().multiplyScalar(0.8).addScaledVector(q.dir, 0.6).normalize() : q.dir);
+/** A lead fixed at one end, to something on the desk. */
+const leadRun = (l: { plug: string; from: [number, number, number]; dir: [number, number, number] }): RunOf => (ps, c) => {
+  const q = pose(l.plug, ps, c);
+  return { a: V(...l.from), da: V(...l.dir).normalize(), b: wireEnd(q, elbowOf(ps[l.plug]), LEN.banana), db: wireOut(q), drape: true };
+};
 /** Patch cord between its two ends; it arches when both are up on the kit. */
 const cordRun = (id: string, len: number): RunOf => (ps, c) => {
   const a = pose(`${id}:a`, ps, c), b = pose(`${id}:b`, ps, c);
-  // an angled plug's wire leaves through the elbow on its side
-  const end = (q: Pose) => (q.side ? q.pos.clone().addScaledVector(q.dir, ELBOW.up).addScaledVector(q.side, ELBOW.out) : along(q, len));
-  const out = (q: Pose) => (q.side ? q.side.clone().multiplyScalar(0.8).addScaledVector(q.dir, 0.6).normalize() : q.dir);
+  const E = elbowOf(ps[`${id}:a`]), end = (q: Pose) => wireEnd(q, E, len), out = wireOut;
   const pa = end(a), pb = end(b);
   const lying = !!a.side && !!b.side && Math.abs(a.dir.y) < 0.3 && Math.abs(b.dir.y) < 0.3;
   return { a: pa, da: out(a), b: pb, db: out(b), drape: true, bow: lying ? a.side!.clone().add(b.side!).multiplyScalar(9) : undefined, arch: pa.y > kitTop() - 4 && pb.y > kitTop() - 4 };
@@ -412,7 +473,8 @@ export function BenchCords() {
   const meterOut = V(0.2, 0.5, 1).normalize();
   return (
     <group>
-      <Cable run={mainsRun} color="#1c1c1e" radius={2.4} />
+      {!!plugs.mains && <Cable run={mainsRun} color="#1c1c1e" radius={2.4} />}
+      {(BENCH[kit].leads ?? []).map((l) => <Cable key={l.plug} run={leadRun(l)} color={l.wire} radius={l.radius ?? 1.8} />)}
       {kit === 'am' && <AmKitCord />}
       {!!path && <FixedCord pts={path} />}
       {probes && !noScope && <>
@@ -431,7 +493,7 @@ export function BenchCords() {
         <Cable run={from(() => V(...dmmJack('v')), meterOut, 'dmm:v')} color="#c8302b" radius={1.5} />
         <Cable run={from(() => V(...dmmJack('com')), meterOut, 'dmm:com')} color="#1b1b1d" radius={1.5} />
       </>}
-      {BENCH[kit].cords.map((c) => <Cable key={`${kit}${c.id}`} run={cordRun(c.id, probes || noScope ? LEN.sleeve : LEN.banana)} color={c.wire} radius={BENCH[kit].angled ? 1.55 : probes || noScope ? 1.25 : 1.5} />)}
+      {BENCH[kit].cords.map((c) => <Cable key={`${kit}${c.id}`} run={cordRun(c.id, probes || noScope ? LEN.sleeve : LEN.banana)} color={c.wire} radius={BENCH[kit].angled ? (plugs[`${c.id}:a`]?.kind === 'banana' ? 1.9 : 1.55) : probes || noScope ? 1.25 : 1.5} />)}
       {Object.values(plugs).map((p) => <PlugMesh key={`${kit}${p.id}`} p={p} />)}
     </group>
   );

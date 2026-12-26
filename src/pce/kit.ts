@@ -2,11 +2,12 @@
 // with it, and where its controls start. Each kit folder (am/, fm/) fills one of these in.
 
 export type V3 = [number, number, number];
-export type KitId = 'am' | 'fm' | 'pam' | 'pcm' | 'lc' | 'mf' | 'fsk' | 'dsss' | 'dt';
+export type KitId = 'am' | 'fm' | 'pam' | 'pcm' | 'lc' | 'mf' | 'fsk' | 'dsss' | 'dt' | 'scr';
 
 /** pin: 2 mm hollow rod (AM kit) · jack: 4 mm banana socket · ac: wall socket */
 export type SocketKind = 'pin' | 'jack' | 'ac';
-export interface SocketDef { id: string; kind: SocketKind; pos: V3; label: string; /** a flush 2 mm socket: a probe tip goes in, a crocodile clip has nothing to hold */ noClip?: boolean }
+export interface SocketDef { id: string; kind: SocketKind; pos: V3; label: string; /** a flush 2 mm socket: a probe tip goes in, a crocodile clip has nothing to hold */ noClip?: boolean;
+  /** the way a plug points out of it, when that is not straight up (a socket on an upright front panel) */ dir?: V3 }
 
 /**
  * tip: probe needle (goes into a hollow pin) · clip: probe ground crocodile clip · sleeve: 2 mm patch
@@ -26,6 +27,8 @@ export interface PcePlug {
   color?: string;
   /** order of plugging in: stacked banana plugs sit in that order */
   seq?: number;
+  /** where its wire comes from, when the other end is fixed to something on the desk */
+  home?: V3;
 }
 export interface CordDef { id: string; name: string; reach: number; wire: string; ends: readonly [string, string] }
 
@@ -49,10 +52,19 @@ export interface KitBench {
   stack?: boolean;
   /** how many 2 mm plugs stack in one socket when `stack` is set (default 2) */
   stackMax?: number;
-  /** the cords end in angled, stackable 2 mm plugs: a pin, a smooth body with a socket in its back, the wire leaving from its side */
+  /** the cords end in angled, stackable plugs (2 mm, or 4 mm for banana sockets): a pin, a smooth body with a socket in its back, the wire leaving from its side */
   angled?: boolean;
   /** no oscilloscope on the bench for this kit (no probes, no scope leads) */
   noScope?: boolean;
+  /** bench supplies and loose multimeters used with a kit that has no mains cord of its own */
+  supplies?: string[];
+  meters?: string[];
+  /** leads fixed at one end: the loose plug, where the wire starts and which way it leaves */
+  leads?: { plug: string; from: V3; dir: V3; wire: string; radius?: number }[];
+  /** the lid lies open flat behind the kit, so things can be put down on it */
+  flatLid?: boolean;
+  /** instruments on the desk that a cable goes over: centre, turn, footprint and height */
+  blocks?: { pos: V3; rotY: number; w: number; d: number; top: number }[];
 }
 
 export const dist = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

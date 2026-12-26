@@ -1,10 +1,12 @@
 // First page: choose a laboratory. EP = Embedded Processors (the microcontroller kits),
 // PCE = Principles of Communication Engineering (the communication trainer kits),
-// DCD = Digital Circuit Design (the digital trainer board and its ICs).
+// DCD = Digital Circuit Design (the digital trainer board and its ICs),
+// PEGE = Power Electronics and Green Energy (device kits with bench supplies and meters).
 
 import { EXPERIMENTS } from '../experiments/experiments.ts';
 import { PCE_EXPERIMENTS } from '../pce/experiments.ts';
 import { DCD_EXPERIMENTS } from '../dcd/experiments.ts';
+import { PEGE_EXPERIMENTS } from '../pege/experiments.ts';
 import { Icon } from '../ui/icons.tsx';
 
 const ready = (list: { status: string }[]) => list.filter((e) => e.status === 'ready').length;
@@ -22,6 +24,10 @@ export function Landing() {
     {
       href: '#/dcd', icon: 'board', code: '[2403208]', name: 'DCD Lab', sub: 'Digital Circuit Design',
       chips: [`${ready(DCD_EXPERIMENTS)} of ${DCD_EXPERIMENTS.length} experiments`, 'Logic gates', 'Adders'],
+    },
+    {
+      href: '#/pege', icon: 'power', code: '[2626PC33]', name: 'PEGE Lab', sub: 'Power Electronics and Green Energy',
+      chips: [`${ready(PEGE_EXPERIMENTS)} of ${PEGE_EXPERIMENTS.length} experiments`, 'SCR'],
     },
   ];
   return (

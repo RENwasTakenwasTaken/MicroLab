@@ -1,14 +1,14 @@
 // MECO 801 Auto multimeter on the PCE bench: the same meter as in the EP lab. POWER, the rotary
 // function switch and SELECT (AC / DC) work; it reads what its two leads are plugged into on the kit.
 
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CanvasScreen, drawDmm } from '../lab3d/screens.ts';
 import { useHover } from '../three/interactive.tsx';
 import { dmmAc, dmmVolts, syncKit } from './fm/signals.ts';
 import { PushButton, busy } from './parts3d.tsx';
-import { DMM_MODES, usePce, type DmmMode } from './store.ts';
+import { DMM_MODES, usePce, type DmmMode, type DmmState } from './store.ts';
 import { DMM } from './world.ts';
 
 const DIAL_ANGLE: Record<DmmMode, number> = { V: -2.1, OHM: -1.45, HZ: -0.75, UA: 0, MA: 0.75, A: 1.45, TEMP: 2.1 };
@@ -45,8 +45,11 @@ function faceTexture() {
   return tex;
 }
 
-/** Works the reading out for the present dial position, draws the LCD and keeps dmmLive up to date. */
-function refresh(lcd: CanvasScreen) {
+/** What a meter shows: digits, unit and the small flags above them. */
+export interface MeterShow { value: string; unit: string; flags: string[] }
+
+/** Works the reading out for the present dial position and keeps dmmLive up to date. */
+function read(): MeterShow {
   const st = usePce.getState().dmm;
   syncKit();
   let value = '0.000', unit = '', flags = ['AUTO'];
@@ -60,39 +63,40 @@ function refresh(lcd: CanvasScreen) {
   else if (st.mode === 'TEMP') { value = ' OL'; unit = '°C'; }
   else { unit = DMM_MODE_NAME[st.mode]; value = st.mode === 'UA' ? '0.0' : st.mode === 'MA' ? '0.00' : '0.000'; }
   dmmLive.text = st.on ? `${value.trim()} ${unit}${st.mode === 'V' ? (st.ac ? ' AC' : ' DC') : ''}` : 'switched off';
-  drawDmm(lcd, st.on, value, unit, flags);
+  return { value, unit, flags };
 }
-const turn = (dir: 1 | -1) => { const s = usePce.getState(), i = DMM_MODES.indexOf(s.dmm.mode); s.setDmm({ mode: DMM_MODES[(i + dir + DMM_MODES.length) % DMM_MODES.length] }); };
 
-export function Dmm() {
+/** One MECO 801 lying on the desk. `get` and `set` hold its switches; `show` is what it reads. */
+export function MecoMeter({ pos, rotY, name, info, get, set, show, text, children }: {
+  pos: [number, number, number]; rotY: number; name: string; info: string;
+  get: () => DmmState; set: (p: Partial<DmmState>) => void; show: () => MeterShow; text: () => string; children?: ReactNode;
+}) {
+  const turn = (dir: 1 | -1) => set({ mode: DMM_MODES[(DMM_MODES.indexOf(get().mode) + dir + DMM_MODES.length) % DMM_MODES.length] });
   const lcd = useMemo(() => new CanvasScreen(400, 220), []);
   const face = useMemo(() => faceTexture(), []);
   const dial = useRef<THREE.Group>(null);
   const last = useRef(0);
-  const hover = useHover({
-    name: 'MECO 801 Auto multimeter',
-    info: 'Red lead (VΩHz) to the point to measure, black lead (COM) to GND. Dial: click for the next function, right-click for the previous. SELECT switches AC / DC volts.',
-    live: () => dmmLive.text,
-  });
-  const dialHover = useHover({ name: 'Rotary function switch', info: 'Click: next function · Right-click: previous' });
+  const hover = useHover({ name, info, live: text });
+  const dialHover = useHover({ name: 'Rotary function switch', info: 'Click: next function · Right-click: previous', live: () => DMM_MODE_NAME[get().mode] });
   useFrame(() => {
     const t = performance.now();
-    if (dial.current) dial.current.rotation.y = -DIAL_ANGLE[usePce.getState().dmm.mode];
+    if (dial.current) dial.current.rotation.y = -DIAL_ANGLE[get().mode];
     if (t - last.current < 250) return;
     last.current = t;
-    refresh(lcd);
+    const { value, unit, flags } = show();
+    drawDmm(lcd, get().on, value, unit, flags);
   });
-  const set = (p: 'on' | 'ac') => () => { const s = usePce.getState(); s.setDmm({ [p]: !s.dmm[p] }); };
+  const flip = (p: 'on' | 'ac') => () => set({ [p]: !get()[p] });
   return (
-    <group position={DMM.pos} rotation={[0, DMM.rotY, 0]}>
+    <group position={pos} rotation={[0, rotY, 0]}>
       <group rotation={[-0.06, 0, 0]}>
         <group {...hover}>
           <mesh position={[0, 10, 0]} castShadow receiveShadow><boxGeometry args={[94, 20, 194]} /><meshStandardMaterial color="#f2b52a" roughness={0.6} /></mesh>
         </group>
         <mesh position={[0, 20.1, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[92, 192]} /><meshStandardMaterial map={face} roughness={0.65} /></mesh>
         <mesh position={[0, 20.3, -55]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[64, 36]} /><meshBasicMaterial map={lcd.texture} toneMapped={false} /></mesh>
-        <PushButton flat pos={[-31, 21.5, -26]} size={[11, 6]} color="#d6342a" name="POWER" info="Switches the meter on and off." onPress={set('on')} />
-        <PushButton flat pos={[-11, 21.5, -26]} size={[11, 6]} color="#2a2a2a" name="SELECT" info="AC / DC on the volts position. A DC voltage reads about 0 on AC." onPress={set('ac')} />
+        <PushButton flat pos={[-31, 21.5, -26]} size={[11, 6]} color="#d6342a" name="POWER" info="Switches the meter on and off." onPress={flip('on')} />
+        <PushButton flat pos={[-11, 21.5, -26]} size={[11, 6]} color="#2a2a2a" name="SELECT" info="AC / DC on the volts and current positions. A DC value reads about 0 on AC." onPress={flip('ac')} />
         <PushButton flat pos={[10, 21.5, -26]} size={[11, 6]} color="#2a2a2a" name="RANGE" />
         <PushButton flat pos={[31, 21.5, -26]} size={[11, 6]} color="#2a2a2a" name="REL/▲" />
         <group position={[0, 21, 34]} {...dialHover}
@@ -110,7 +114,17 @@ export function Dmm() {
             <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 0]}><circleGeometry args={[3.2, 16]} /><meshBasicMaterial color="#0a0a0a" /></mesh>
           </group>
         ))}
+        {children}
       </group>
     </group>
+  );
+}
+
+/** The one meter of a PCE bench, with its leads fixed in VΩHz and COM. */
+export function Dmm() {
+  return (
+    <MecoMeter pos={DMM.pos} rotY={DMM.rotY} name="MECO 801 Auto multimeter"
+      info="Red lead (VΩHz) to the point to measure, black lead (COM) to GND. Dial: click for the next function, right-click for the previous. SELECT switches AC / DC volts."
+      get={() => usePce.getState().dmm} set={(p) => usePce.getState().setDmm(p)} show={read} text={() => dmmLive.text} />
   );
 }
