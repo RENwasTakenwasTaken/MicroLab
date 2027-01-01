@@ -27,7 +27,7 @@ export function PegeHome() {
           <h1>PEGE Lab.</h1>
           <p>
             The lab&apos;s kits with its bench supplies, multimeters and patch cords: wire the circuit, set the instruments and
-            take the readings yourself. The SCR experiment is ready; the others will follow.
+            take the readings yourself. The SCR and MOSFET experiments are ready; the others will follow.
           </p>
         </section>
         {Object.keys(CO_NAME).map((co) => (

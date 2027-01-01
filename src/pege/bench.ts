@@ -1,22 +1,24 @@
-// What every Power Electronics experiment shares: the department's bench supplies (0-30 V, 1 A) and
-// the MECO multimeters with their loose test leads, and where they stand.
+// What every Power Electronics experiment shares: the department's bench supplies (0-30 V, 1 A), the
+// MECO multimeters with their loose test leads and the 4 mm patch cords. Each experiment says which
+// supply and meter stands where (a PegeSetup) and builds its bench from these parts.
 
 import { DESK_Y, rotateY } from '../lab3d/world.ts';
 import type { CordDef, KitBench, PcePlug, SocketDef, V3 } from '../pce/kit.ts';
 import { KIT_POS } from '../pce/world.ts';
-import { BOX, LID } from './scr/layout.ts';
+import { mainsSockets } from './room.ts';
 
 export const RED = '#c4241d', BLACK = '#1b1b1e';
 
 // ------------------------------------------------------------ bench supplies
-export type PsuId = 'vin' | 'vg';
+/** vin: the supply of the main circuit (anode, drain) · vin2: a second one for it, standing on vin · vg: the gate supply */
+export type PsuId = 'vin' | 'vin2' | 'vg';
 /** Outside of the cabinet (mm) and the rubber feet it stands on. */
 export const PSU_BOX = { w: 290, h: 180, d: 230, feet: 5 };
-export interface PsuPlace { id: PsuId; name: string; short: string; /** paper label stuck on the front, over the V */ tag?: [string, string]; pos: V3; rotY: number }
-export const PSUS: PsuPlace[] = [
-  { id: 'vin', name: 'Anode supply', short: 'Vin', tag: ['Vin', '(0 to 30V)'], pos: [-500, DESK_Y, -100], rotY: 0.26 },
-  { id: 'vg', name: 'Gate supply', short: 'Vg', pos: [302, DESK_Y, -140], rotY: -0.2 },
-];
+export interface PsuPlace { id: PsuId; name: string; short: string; /** paper label stuck on the front, over the V */ tag?: [string, string]; /** name of its view, when it is not just its own */ view?: string; pos: V3; rotY: number }
+/** Where the two supplies stand: behind the kit, to its left and right, turned towards the student. */
+export const PSU_LEFT = { pos: [-500, DESK_Y, -100] as V3, rotY: 0.26 }, PSU_RIGHT = { pos: [302, DESK_Y, -140] as V3, rotY: -0.2 };
+/** A second supply standing on the right one. */
+export const PSU_RIGHT_TOP = { pos: [PSU_RIGHT.pos[0], DESK_Y + PSU_BOX.h + PSU_BOX.feet, PSU_RIGHT.pos[2]] as V3, rotY: PSU_RIGHT.rotY };
 /** Binding posts on the front: x from the centre, y from the bottom of the cabinet, and how far they stand out. */
 export const POST = { plus: [-18, 30], minus: [45, 30], out: 17 } as const;
 /** A point on a supply's front (x from the centre, y from the bottom of the cabinet) in the world. */
@@ -28,56 +30,85 @@ export const setAmps = (k: Record<string, number>, id: PsuId) => 0.005 + 0.93 * 
 /** As found: voltage at zero, the current limit wherever the last batch left it. */
 export const psuKnobs = (id: PsuId): Record<string, number> => ({ [`${id}.cv`]: 0, [`${id}.cvf`]: 0, [`${id}.cc`]: 0.6, [`${id}.ccf`]: 0.4 });
 
-export const psuSockets = (): SocketDef[] => PSUS.flatMap((p) => {
+const psuSockets = (psus: PsuPlace[]): SocketDef[] => psus.flatMap((p) => {
   const dir: V3 = rotateY([0, 0, 1], p.rotY, [0, 0, 0]);
   return ([['+', POST.plus, 'red +'], ['-', POST.minus, 'black −']] as const).map(([s, [x, y], label]): SocketDef => ({ id: `${p.id}${s}`, kind: 'jack', pos: psuPoint(p, x, y, POST.out), dir, label: `${p.name} (${p.short}) ${label}` }));
 });
 
 /** Each supply's mains plug, found lying on the table beside it, and its cord. */
-const MAINS_REST: Record<PsuId, V3> = { vin: [-742, DESK_Y + 9, -215], vg: [556, DESK_Y + 9, -215] };
-export const mainsPlugs = (): PcePlug[] => PSUS.map((p) => ({ id: `mains:${p.id}`, kind: 'ac', cable: `mains:${p.id}`, label: `${p.short} supply's mains plug`, attachedTo: null, rest: MAINS_REST[p.id] }));
-export const mainsLeads = (): NonNullable<KitBench['leads']> => PSUS.map((p) => ({ plug: `mains:${p.id}`, from: rotateY([p.id === 'vin' ? -70 : 70, 36, -PSU_BOX.d / 2], p.rotY, p.pos), dir: rotateY([0, 0, -1], p.rotY, [0, 0, 0]), wire: '#1c1c1e', radius: 2.4 }));
+export const mainsPlugs = (psus: PsuPlace[]): PcePlug[] => psus.map((p) => ({ id: `mains:${p.id}`, kind: 'ac', cable: `mains:${p.id}`, label: `${p.short} supply's mains plug`, attachedTo: null, rest: [p.pos[0] < 0 ? -742 : p.pos[1] > DESK_Y ? 640 : 556, DESK_Y + 9, -215] }));
+const mainsLeads = (psus: PsuPlace[]): NonNullable<KitBench['leads']> => psus.map((p) => ({ plug: `mains:${p.id}`, from: rotateY([p.pos[0] < 0 ? -70 : 70, 36, -PSU_BOX.d / 2], p.rotY, p.pos), dir: rotateY([0, 0, -1], p.rotY, [0, 0, 0]), wire: '#1c1c1e', radius: 2.4 }));
+
+// ------------------------------------------------------------ the kit's box
+/** A pine box whose lid lies open behind it, resting on its far edge, so the lid slopes back a little. */
+export interface BoxDims { w: number; d: number; h: number; wall: number; /** height of the panel, and of the top of a banana socket */ panel: number; jack: number }
+export const LID = { h: 59.7, tilt: 0.06 };
+/** A meter lying on the open lid, x from the middle of the kit (the lid slopes the way a meter does). */
+export const inLid = (box: BoxDims, x: number): V3 => [KIT_POS[0] + x, DESK_Y + box.h - (box.d / 2 + 9) * Math.sin(LID.tilt), KIT_POS[2] - box.d - 9];
 
 // ------------------------------------------------------------ multimeters
 export const METER_IDS = ['m1', 'm2', 'm3'] as const;
 export type MeterId = (typeof METER_IDS)[number];
-/** Vak and Ia lie side by side on the open lid (it slopes the way a meter does), Ig beside the kit. */
-const inLid = (x: number): V3 => [KIT_POS[0] + x, DESK_Y + BOX.h - 112 * Math.sin(LID.tilt), KIT_POS[2] - BOX.d / 2 - 112];
-export const METER_AT: Record<MeterId, { pos: V3; rotY: number }> = {
-  m1: { pos: [108, DESK_Y, 168], rotY: -0.03 },
-  m2: { pos: inLid(58), rotY: -0.02 },
-  m3: { pos: inLid(-58), rotY: 0.02 },
-};
-/** What the paper label on each meter says it is for. */
-export const METER_FOR: Record<MeterId, 'Ig' | 'Ia' | 'Vak'> = { m1: 'Ig', m2: 'Ia', m3: 'Vak' };
-export const meterName = (id: MeterId) => `${METER_FOR[id]} meter`;
+export interface MeterPlace {
+  pos: V3; rotY: number;
+  /** what the paper label on it says it is for */
+  label: string;
+  /** where the free ends of its leads lie: x of red and black, z of the back and front end of a plug */
+  free: { x: [number, number]; z: [number, number] };
+}
+export interface PegeSetup { box: BoxDims; psus: PsuPlace[]; meters: Record<MeterId, MeterPlace> }
+/** Free ends of a meter that lies on the desk: in front of it. */
+export const inFront = ([x, , z]: V3): MeterPlace['free'] => ({ x: [x + 32, x + 4], z: [z + 110, z + 172] });
+export const meterName = (s: PegeSetup, id: MeterId) => `${s.meters[id].label} meter`;
 /** The four jacks along the front edge of a meter. */
 export const METER_JACKS = [['a', -30, '20A'], ['ma', -11, 'µA mA'], ['com', 8, 'COM'], ['v', 29, 'VΩHz']] as const;
 export type MeterJack = (typeof METER_JACKS)[number][0];
 /** The meter lies on the desk with its back edge lowered a little: height of the face at the jacks. */
 const JACK_LOCAL: [number, number] = [25.6, 76.5];
-export const meterSockets = (): SocketDef[] => METER_IDS.flatMap((id) => METER_JACKS.map(([j, x, label]): SocketDef => ({ id: `${id}:${j}`, kind: 'jack', pos: rotateY([x, ...JACK_LOCAL], METER_AT[id].rotY, METER_AT[id].pos), label: `${meterName(id)} ${label} jack` })));
+const meterSockets = (s: PegeSetup): SocketDef[] => METER_IDS.flatMap((id) => METER_JACKS.map(([j, x, label]): SocketDef => ({ id: `${id}:${j}`, kind: 'jack', pos: rotateY([x, ...JACK_LOCAL], s.meters[id].rotY, s.meters[id].pos), label: `${meterName(s, id)} ${label} jack` })));
 
 /** Test leads: 4 mm plugs at both ends, found in the VΩHz and COM jacks. */
-export const meterCords = (): CordDef[] => METER_IDS.flatMap((id) => [
-  { id: `${id}r`, name: `${meterName(id)} red lead`, reach: 700, wire: RED, ends: [RED, RED] },
-  { id: `${id}k`, name: `${meterName(id)} black lead`, reach: 700, wire: BLACK, ends: [BLACK, BLACK] },
-] as CordDef[]);
-export function meterPlugs(): PcePlug[] {
+const meterCords = (s: PegeSetup): CordDef[] => METER_IDS.flatMap((id): CordDef[] => [
+  { id: `${id}r`, name: `${meterName(s, id)} red lead`, reach: 700, wire: RED, ends: [RED, RED] },
+  { id: `${id}k`, name: `${meterName(s, id)} black lead`, reach: 700, wire: BLACK, ends: [BLACK, BLACK] },
+]);
+function meterPlugs(s: PegeSetup): PcePlug[] {
   const Y = DESK_Y + 3;
   return METER_IDS.flatMap((id) => {
-    // free ends lie on the table: Ig's in front of the meter, the other two on their own side of the kit
-    const [px, , pz] = METER_AT[id].pos, right = KIT_POS[0] + BOX.w / 2, left = KIT_POS[0] - BOX.w / 2;
-    const [xr, xk, za, zb] = id === 'm1' ? [px + 32, px + 4, pz + 110, pz + 172] : id === 'm2' ? [right + 32, right + 54, -60, 16] : [left - 46, left - 24, 30, 106];
+    const { free: { x: [xr, xk], z: [za, zb] } } = s.meters[id], name = meterName(s, id);
     return ([['r', 'v', 'red', xr, RED], ['k', 'com', 'black', xk, BLACK]] as const).flatMap(([c, jack, word, x, color]): PcePlug[] => [
-      { id: `${id}${c}:a`, kind: 'banana', cable: `${id}${c}`, label: `${meterName(id)} ${word} lead, meter end`, attachedTo: `${id}:${jack}`, rest: [x, Y, za], color },
-      { id: `${id}${c}:b`, kind: 'banana', cable: `${id}${c}`, label: `${meterName(id)} ${word} lead, free end`, attachedTo: null, rest: [x, Y, zb], color },
+      { id: `${id}${c}:a`, kind: 'banana', cable: `${id}${c}`, label: `${name} ${word} lead, meter end`, attachedTo: `${id}:${jack}`, rest: [x, Y, za], color },
+      { id: `${id}${c}:b`, kind: 'banana', cable: `${id}${c}`, label: `${name} ${word} lead, free end`, attachedTo: null, rest: [x, Y, zb], color },
     ]);
   });
 }
+
+// ------------------------------------------------------------ the whole bench
+/** Six stackable 4 mm patch cords, three red and three black, in front of the left supply. */
+const PATCH: CordDef[] = Array.from({ length: 6 }, (_, i) => {
+  const c = i < 3 ? RED : BLACK;
+  return { id: `p${i + 1}`, name: `Patch cord ${i + 1} (${i < 3 ? 'red' : 'black'})`, reach: 900, wire: c, ends: [c, c] };
+});
+const patchPlugs = (): PcePlug[] => PATCH.flatMap((c, i) => ([['a', 150], ['b', 262]] as const).map(([e, z]): PcePlug => ({ id: `${c.id}:${e}`, kind: 'banana', cable: c.id, label: `${c.name}, end ${e.toUpperCase()}`, attachedTo: null, rest: [-430 - i * 17, DESK_Y + 3, z], color: c.wire })));
+
 /** What stands on the desk that a cable must go over: centre, footprint, turn, height. */
-export const benchBlocks = () => [
-  ...METER_IDS.map((id) => ({ pos: METER_AT[id].pos, rotY: METER_AT[id].rotY, w: 94, d: 194, top: METER_AT[id].pos[1] - DESK_Y + 26 })),
-  { pos: [KIT_POS[0], DESK_Y, KIT_POS[2] - BOX.d] as V3, rotY: 0, w: BOX.w, d: BOX.d, top: BOX.h },
-  ...PSUS.map((p) => ({ pos: p.pos, rotY: p.rotY, w: PSU_BOX.w, d: PSU_BOX.d, top: PSU_BOX.h + PSU_BOX.feet })),
+const benchBlocks = ({ box, psus, meters }: PegeSetup) => [
+  ...METER_IDS.map((id) => ({ pos: meters[id].pos, rotY: meters[id].rotY, w: 94, d: 194, top: meters[id].pos[1] - DESK_Y + 26 })),
+  { pos: [KIT_POS[0], DESK_Y, KIT_POS[2] - box.d] as V3, rotY: 0, w: box.w, d: box.d, top: box.h },
+  ...psus.map((p) => ({ pos: p.pos, rotY: p.rotY, w: PSU_BOX.w, d: PSU_BOX.d, top: p.pos[1] - DESK_Y + PSU_BOX.h + PSU_BOX.feet })),
 ];
+
+/** The bench of an experiment: supplies, meters and cords as set up, plus the kit's own sockets, knobs and loose parts. */
+export function pegeBench(s: PegeSetup, kit: { jacks: SocketDef[]; knobs?: Record<string, number>; plugs?: PcePlug[]; leads?: NonNullable<KitBench['leads']> }): KitBench {
+  return {
+    sockets: [...kit.jacks, ...psuSockets(s.psus), ...meterSockets(s), ...mainsSockets()],
+    cords: [...PATCH, ...meterCords(s)],
+    plugs: () => Object.fromEntries([...mainsPlugs(s.psus), ...meterPlugs(s), ...patchPlugs(), ...(kit.plugs ?? [])].map((p) => [p.id, { ...p }])),
+    knobs: { ...kit.knobs, ...Object.assign({}, ...s.psus.map((p) => psuKnobs(p.id))) },
+    angled: true, noScope: true, flatLid: true,
+    supplies: s.psus.map((p) => p.id), meters: [...METER_IDS],
+    leads: [...mainsLeads(s.psus), ...(kit.leads ?? [])], blocks: benchBlocks(s),
+    cordFoot: [KIT_POS[0], DESK_Y, KIT_POS[2]],
+    box: { w: s.box.w, d: s.box.d, top: s.box.jack },
+  };
+}

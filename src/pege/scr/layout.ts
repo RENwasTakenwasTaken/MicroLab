@@ -4,16 +4,13 @@
 import { DESK_Y } from '../../lab3d/world.ts';
 import type { V3 } from '../../pce/kit.ts';
 import { KIT_POS } from '../../pce/world.ts';
+import type { BoxDims } from '../bench.ts';
 
 export const PANEL = { w: 240, h: 170 };
-export const BOX = { w: 276, d: 206, h: 72, wall: 13 };
-/** The lid lies open behind the box, resting on its far edge, so it slopes back a little. */
-export const LID = { h: 59.7, tilt: 0.06 };
-/** Heights above the desk: the panel, and the top of a banana socket. */
-export const LEVEL = { panel: 60, jack: 73 };
+export const BOX: BoxDims = { w: 276, d: 206, h: 72, wall: 13, panel: 60, jack: 73 };
 
 export function panelToWorld(x: number, y: number, h = 0): V3 {
-  return [KIT_POS[0] + x - PANEL.w / 2, KIT_POS[1] + LEVEL.panel + h, KIT_POS[2] + y - PANEL.h / 2];
+  return [KIT_POS[0] + x - PANEL.w / 2, KIT_POS[1] + BOX.panel + h, KIT_POS[2] + y - PANEL.h / 2];
 }
 
 /** VA: anode supply + · IAP: after the load · A: anode · K: cathode rail · VGP: gate supply + · IGP: after Rg · G: gate */

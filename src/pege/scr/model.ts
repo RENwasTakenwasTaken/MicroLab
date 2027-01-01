@@ -2,6 +2,7 @@
 // it fires at about 30 V for Ig = 3.57 mA, breaks over at 28 V for 3.59 to 3.60 mA, 17 V for 3.61 to
 // 3.62 mA and 11 V for 3.63 mA, drops 0.684 V when it conducts, latches at 8.05 mA and holds to 7.90 mA.
 
+import { smooth } from '../curve.ts';
 import { junction, resistor, type Elem } from '../solve.ts';
 
 /** Latching and holding current of the SCR (A). */
@@ -9,22 +10,9 @@ export const I_L = 8.05e-3, I_H = 7.9e-3;
 
 /** Forward breakover voltage against gate current: [mA, V]. Measured from 3.57 to 3.63 mA; the rest carries the curve on. */
 const VBO_CURVE: [number, number][] = [[0, 200], [2.5, 90], [3.3, 46], [3.5, 33.8], [3.57, 29.8], [3.595, 28], [3.615, 17], [3.63, 11], [3.655, 1], [3.75, 0.75], [4.1, 0.62]];
-/** Slope at each point of a smooth curve that never turns back on itself (Fritsch-Carlson). */
-const SLOPES = VBO_CURVE.map((p, k, c) => {
-  if (!k || k === c.length - 1) { const [a, b] = k ? [c[k - 1], p] : [p, c[1]]; return (b[1] - a[1]) / (b[0] - a[0]); }
-  const h0 = p[0] - c[k - 1][0], h1 = c[k + 1][0] - p[0], d0 = (p[1] - c[k - 1][1]) / h0, d1 = (c[k + 1][1] - p[1]) / h1;
-  return (3 * (h0 + h1)) / ((2 * h1 + h0) / d0 + (h1 + 2 * h0) / d1);
-});
 /** Anode voltage at which the SCR breaks over with this gate current (A). */
-export function breakover(ig: number): number {
-  const m = ig * 1000, c = VBO_CURVE;
-  if (m <= 0) return c[0][1];
-  for (let k = 1; k < c.length; k++) if (m <= c[k][0]) {
-    const [x0, y0] = c[k - 1], [x1, y1] = c[k], h = x1 - x0, t = (m - x0) / h, u = 1 - t;
-    return u * u * (1 + 2 * t) * y0 + t * t * (3 - 2 * t) * y1 + h * t * u * (u * SLOPES[k - 1] - t * SLOPES[k]);
-  }
-  return c[c.length - 1][1];
-}
+const vbo = smooth(VBO_CURVE);
+export const breakover = (ig: number) => vbo(ig * 1000);
 
 /** How far a gate current (A) helps a conducting SCR to stay on: 0 not at all, 1 it needs no anode current of its own. */
 export const gateHelp = (ig: number) => Math.min(1, Math.max(0, (ig * 1000 - 1.5) / (3.57 - 1.5)));
@@ -50,6 +38,3 @@ export function lamp(a: number, b: number): Elem {
 export const anode = (a: number, k: number, on: boolean): Elem => (on ? junction(a, k, 0.684, 0.018, 0.03, 20) : resistor(a, k, 6e6));
 /** Gate to cathode. */
 export const gate = (g: number, k: number): Elem => junction(g, k, 0.7, 3.16e-3, 0.045, 1);
-
-/** Meter inputs (ohm): volts, and the shunts of the current positions. */
-export const METER_R = { V: 10e6, UA: 100, MA: 1.5, A: 0.01 };

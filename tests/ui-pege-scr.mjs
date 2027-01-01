@@ -23,8 +23,8 @@ const shot = async (name) => { if (shots) { await sleep(1100); await page.screen
 
 await page.goto('http://localhost:5173/#/pege');
 await page.waitForSelector('.exp-card');
-ok('index lists 8 practicals, 1 ready', (await page.$$('.exp-card')).length === 8 && (await page.$$('.exp-card:not(.planned)')).length === 1);
-await page.click('.exp-card:not(.planned)');
+ok('index lists 8 practicals, 2 ready', (await page.$$('.exp-card')).length === 8 && (await page.$$('.exp-card:not(.planned)')).length === 2);
+await page.click('.exp-card[href$="/scr"]');
 await page.waitForFunction(() => !!window.__pce?.scr && window.__pce.store.getState().kit === 'scr', null, { timeout: 60000 });
 await page.waitForSelector('.wf > ol > li', { timeout: 60000 });
 await sleep(2500);
@@ -55,7 +55,7 @@ await psu('vin', false); await volts('vin', 0);
 {
   // by hand: click the Vin plug where it lies, then a socket of the left switchboard
   await page.evaluate(() => window.__pce.store.getState().setView('mains')); await settled();
-  const { rest, sock } = await G(async () => { const m = await import('/src/pege/bench.ts'), r = await import('/src/pege/room.ts'); return { rest: m.mainsPlugs()[0].rest, sock: r.mainsSockets().find((s) => s.id === 'ac:l1').pos }; });
+  const { rest, sock } = await G(async () => { const m = await import('/src/pege/scr/bench.ts'), b = await import('/src/pege/bench.ts'), r = await import('/src/pege/room.ts'); return { rest: b.mainsPlugs(m.SCR_SETUP.psus)[0].rest, sock: r.mainsSockets().find((s) => s.id === 'ac:l1').pos }; });
   for (const p of [rest, sock]) { const c = await G((x) => window.__pce3d.project(x), p); await page.mouse.move(c.x, c.y, { steps: 5 }); await sleep(400); await page.mouse.click(c.x, c.y); await sleep(500); }
   ok('clicking plug, then socket, plugs Vin in', (await G(() => window.__pce.store.getState().plugs['mains:vin'].attachedTo)) === 'ac:l1');
   await shot('switchboards');
@@ -177,7 +177,7 @@ await meter('m3', { mode: 'V' }); await plug([['m3r:a', 'm3:v']]);
 // ---- real clicks: the MAINS switch, the meter's dial and a plug
 await page.evaluate(() => window.__pce.store.getState().setView('vin')); await settled();
 const click = async (p, o) => { const q = await G((x) => window.__pce3d.project(x), p); await page.mouse.click(q.x, q.y, o); await sleep(350); };
-const at = (id, x, y, z) => G(async ([i, a, b, c]) => { const m = await import('/src/pege/bench.ts'); return m.psuPoint(m.PSUS.find((p) => p.id === i), a, b, c); }, [id, x, y, z]);
+const at = (id, x, y, z) => G(async ([i, a, b, c]) => { const m = await import('/src/pege/scr/bench.ts'), q = await import('/src/pege/bench.ts'); return q.psuPoint(m.SCR_SETUP.psus.find((p) => p.id === i), a, b, c); }, [id, x, y, z]);
 await click(await at('vin', -122, 141, 6));
 ok('clicking the rocker switches Vin off', !(await G(() => window.__pce.store.getState().psu.vin)));
 await click(await at('vin', -122, 141, 6));
@@ -187,7 +187,7 @@ ok('dragging CV COARSE left lowers the voltage', near((await G(() => window.__pc
 await shot('vin');
 await page.evaluate(() => window.__pce.store.getState().setView('vg')); await shot('vg');
 await page.evaluate(() => window.__pce.store.getState().setView('meters')); await settled();
-const dial = await G(async () => { const m = await import('/src/pege/bench.ts'), w = await import('/src/lab3d/world.ts'); return w.rotateY([0, 27, 34], m.METER_AT.m1.rotY, m.METER_AT.m1.pos); });
+const dial = await G(async () => { const m = await import('/src/pege/scr/bench.ts'), w = await import('/src/lab3d/world.ts'), { pos, rotY } = m.SCR_SETUP.meters.m1; return w.rotateY([0, 27, 34], rotY, pos); });
 await click(dial);
 ok('clicking a dial turns it (mA to A)', (await G(() => window.__pce.store.getState().meters.m1.mode)) === 'A');
 await click(dial, { button: 'right' });

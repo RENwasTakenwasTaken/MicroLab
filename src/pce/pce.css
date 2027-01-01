@@ -1,9 +1,41 @@
 /* PCE lab: additions to the shared lab styles */
 .pce-warn { margin: 0 12px 8px; }
 .pce-sheet table.obs td, .pce-sheet table.obs th { padding: 3px 5px; white-space: nowrap; text-align: center; font-family: var(--sans); }
+/* headings that carry units keep their case: mA is not MA */
+.pce-sheet table.obs.units th { text-transform: none; }
 .pce-sheet table.obs td:first-child, .pce-sheet table.obs th:first-child { text-align: left; }
 .pce-sheet table.obs input { width: 46px; height: 24px; padding: 0 4px; text-align: center; font: 12px var(--mono); }
 .pce-sheet table.res td { font-family: var(--mono); }
 .obs-note { margin-top: 8px !important; font-size: 11.5px; line-height: 1.5; }
 .pce-sheet table.fm-obs td { text-align: left; font-family: var(--sans); white-space: normal; }
 .pce-sheet table.fm-obs td:last-child { white-space: nowrap; color: var(--fg-2); }
+
+/* readings typed into a close grid, like a spreadsheet */
+.pce-sheet table.obs.tight { table-layout: fixed; border: 1px solid #fff; }
+.pce-sheet table.obs.tight th, .pce-sheet table.obs.tight td { padding: 0; height: 20px; border: 1px solid #fff; text-align: center; letter-spacing: 0; position: static; }
+.pce-sheet table.obs.tight input { display: block; width: 100%; height: 19px; padding: 0 2px; border: 0; border-radius: 0; background: transparent; font-size: 11.5px; }
+.pce-sheet table.obs.tight input:focus { outline: 1px solid var(--accent); outline-offset: -1px; background: var(--bg-2); }
+
+/* graphs drawn from the readings */
+.graph { margin: 10px 0 0; }
+.graph figcaption { display: flex; flex-wrap: wrap; gap: 2px 12px; min-height: 17px; font-size: 11px; color: var(--fg-1); }
+.graph figcaption i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: 3px; }
+.graph figcaption output { margin-left: auto; font-family: var(--mono); color: var(--fg-0); }
+.graph svg { display: block; width: 100%; height: auto; user-select: none; }
+.graph svg.zoomed { cursor: grab; touch-action: none; }
+.graph svg.zoomed:active { cursor: grabbing; }
+.graph .g-tools { display: flex; align-items: center; gap: 4px; margin: 4px 0 2px; font-size: 10.5px; color: var(--fg-2); }
+.graph .g-tools button { min-width: 24px; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg-2); color: var(--fg-0); font-size: 11.5px; line-height: 1; cursor: pointer; }
+.graph .g-tools button:hover:not(:disabled) { background: var(--bg-4); }
+.graph .g-tools button:disabled { opacity: 0.4; cursor: default; }
+.graph .g-tools span { margin-left: auto; }
+.graph text { font: 9px var(--sans); fill: var(--fg-2); }
+.graph text.g-name { font-size: 10.5px; fill: var(--fg-1); }
+.graph text.g-mark { font-size: 11.5px; font-weight: 600; fill: var(--fg-0); }
+.graph .g-grid { stroke: var(--line-soft); stroke-width: 1; }
+.graph .g-axis { fill: none; stroke: var(--fg-3); stroke-width: 1; }
+.graph .g-dot { stroke: var(--bg-1); stroke-width: 1; }
+.graph .g-tangent { stroke: var(--fg-1); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.graph .g-vt { fill: var(--fg-0); stroke: var(--bg-1); stroke-width: 2; }
+.pce-sheet .estimate { display: flex; justify-content: space-between; margin: 8px 0 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--fg-0); }
+.pce-sheet .estimate b { font-family: var(--mono); }

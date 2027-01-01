@@ -38,7 +38,7 @@ export function ScrObservations() {
       </div>
       <div className="section">
         <h4>V-I characteristics</h4>
-        <table className="grid obs">
+        <table className="grid obs units">
           <thead>
             <tr><th>Ig (mA)</th>{sheet.runs.map((r, i) => <th key={i} colSpan={2}>{cell(r.ig, (v) => run(i, { ig: v }), `gate current of set ${i + 1}`)}</th>)}</tr>
             <tr><th>Reading</th>{sheet.runs.map((_, i) => [<th key={`v${i}`}>Vak (V)</th>, <th key={`i${i}`}>Ia (mA)</th>])}</tr>

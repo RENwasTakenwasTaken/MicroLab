@@ -27,7 +27,7 @@ export function Landing() {
     },
     {
       href: '#/pege', icon: 'power', code: '[2626PC33]', name: 'PEGE Lab', sub: 'Power Electronics and Green Energy',
-      chips: [`${ready(PEGE_EXPERIMENTS)} of ${PEGE_EXPERIMENTS.length} experiments`, 'SCR'],
+      chips: [`${ready(PEGE_EXPERIMENTS)} of ${PEGE_EXPERIMENTS.length} experiments`, 'SCR', 'MOSFET'],
     },
   ];
   return (

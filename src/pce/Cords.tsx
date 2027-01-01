@@ -42,13 +42,16 @@ const partner = (id: string) => (id.endsWith(':a') ? `${id.slice(0, -1)}b` : `${
 const stacked = (plugs: Plugs, socket: string, carrying: string | null) => Object.values(plugs).filter((q) => (q.kind === 'sleeve' || q.kind === 'banana') && q.attachedTo === socket && q.id !== carrying).length;
 const flat = (v: THREE.Vector3) => { v.y = 0; return v.lengthSq() < 1 ? V(0.3, 0, 1).normalize() : v.normalize(); };
 
+/** One point is well above the other, hardly to its side: a cord between two instruments standing on each other. */
+const upright = (a: THREE.Vector3, b: THREE.Vector3) => Math.abs(a.y - b.y) > 100 && Math.hypot(a.x - b.x, a.z - b.z) < 120;
+
 /** Which way the wire of an angled plug leaves it: towards the cord's other end, a little to one side. */
 function elbowSide(p: PcePlug, plugs: Plugs, carrying: string | null, pos: THREE.Vector3, axis: THREE.Vector3) {
   const f = p.home ? null : plugs[partner(p.id)], fs = f && f.id !== carrying && f.attachedTo ? SOCKET[f.attachedTo] : null;
   const to = (p.home ? V(...p.home) : f!.id === carrying ? carryPos.clone() : fs ? V(...fs.pos) : V(...f!.rest)).sub(pos);
   to.addScaledVector(axis, -to.dot(axis));
-  // out of a front panel the wire hangs down
-  if (axis.y < 0.5) to.setLength(1).add(V(0, -1.2, 0));
+  // out of a front panel the wire hangs down; between two stacked instruments it goes straight to the other
+  if (axis.y < 0.5 && !(fs?.dir && upright(pos, V(...fs.pos)))) to.setLength(1).add(V(0, pos.y > DESK_Y + 120 ? -0.5 : -1.2, 0));
   const near = axis.y > 0.5 && to.length() < 60;
   if (axis.y < 0.5) return to.normalize();
   if (to.lengthSq() < 1) to.set(0.3, 0, 1);
@@ -351,8 +354,8 @@ function PlugMesh({ p }: { p: PcePlug }) {
 
 
 // ------------------------------------------------------------ cables
-/** bow: the middle of the run is pushed this far aside (a cord lying on the desk in one curve). drape: it lies over the kit, never through it. */
-interface Run { a: THREE.Vector3; da: THREE.Vector3; b: THREE.Vector3; db: THREE.Vector3; arch?: boolean; bow?: THREE.Vector3; drape?: boolean }
+/** bow: the middle of the run is pushed this far aside (a cord lying on the desk in one curve). drape: it lies over the kit, never through it. taut: it does not sag. */
+interface Run { a: THREE.Vector3; da: THREE.Vector3; b: THREE.Vector3; db: THREE.Vector3; arch?: boolean; bow?: THREE.Vector3; drape?: boolean; taut?: boolean }
 const kitTop = () => KIT_POS[1] + bench().box.top;
 const overKit = (v: THREE.Vector3) => { const { w, d } = bench().box; return Math.abs(v.x - KIT_POS[0]) < w / 2 + 8 && Math.abs(v.z - KIT_POS[2]) < d / 2 + 8; };
 
@@ -387,11 +390,11 @@ function runCurve(r: Run, radius: number) {
   if (blocks.length) for (let pass = 0; pass < 10; pass++) for (let k = 1; k < n; k++) pts[k].y = Math.max(pts[k].y, (pts[k - 1].y + pts[k + 1].y) / 2);
   return new THREE.CatmullRomCurve3(pts, false, 'centripetal');
 }
-function freeCurve({ a, da, b, db, arch, bow }: Run) {
+function freeCurve({ a, da, b, db, arch, bow, taut }: Run) {
   const len = a.distanceTo(b), lift = Math.min(55, 10 + len * 0.14);
   const mid = a.clone().add(b).multiplyScalar(0.5);
   if (arch) mid.y = Math.max(a.y, b.y) + Math.min(46, 8 + len * 0.22);
-  else {
+  else if (!taut) {
     mid.y = Math.max(DESK_Y + 2.5, Math.min(a.y, b.y) - len * 0.08);
     if (overKit(mid)) mid.y = Math.max(mid.y, kitTop() + 14);   // drape over the kit, not through it
   }
@@ -453,7 +456,10 @@ const cordRun = (id: string, len: number): RunOf => (ps, c) => {
   const E = elbowOf(ps[`${id}:a`]), end = (q: Pose) => wireEnd(q, E, len), out = wireOut;
   const pa = end(a), pb = end(b);
   const lying = !!a.side && !!b.side && Math.abs(a.dir.y) < 0.3 && Math.abs(b.dir.y) < 0.3;
-  return { a: pa, da: out(a), b: pb, db: out(b), drape: true, bow: lying ? a.side!.clone().add(b.side!).multiplyScalar(9) : undefined, arch: pa.y > kitTop() - 4 && pb.y > kitTop() - 4 };
+  const taut = lying && upright(pa, pb);
+  // both ends up on the kit, not on an instrument that stands higher
+  const arch = Math.min(pa.y, pb.y) > kitTop() - 4 && Math.max(pa.y, pb.y) < kitTop() + 130;
+  return { a: pa, da: out(a), b: pb, db: out(b), drape: true, taut, bow: taut ? a.dir.clone().multiplyScalar(22) : lying ? a.side!.clone().add(b.side!).multiplyScalar(9) : undefined, arch };
 };
 
 export function BenchCords() {
